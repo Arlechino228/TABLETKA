@@ -1,0 +1,11 @@
+build/
+# Local tool state and planning notes
+.superpowers/
+.impeccable/
+docs/superpowers/
+# Editors
+.vscode/
+.idea/
+*.user
+videos/
+dynamic-island-showcase.mp4
