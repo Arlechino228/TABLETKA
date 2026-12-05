@@ -156,7 +156,8 @@ Item {
             tryCompare(island, "height", 36)
             island.player = stage.fakePlayer({})
             island.compactWidth = 300
-            tryCompare(island, "width", 300)
+            tryVerify(() => Math.abs(island.width - island.size.w) < .01)
+            verify(island.width < 300)
         }
 
         function test_open_on_hover() {
@@ -410,45 +411,98 @@ Item {
             verify(!findChild(island, "batteryRing"))
 
             island.compactLayout = "classic"
-            verify(weather.mapToItem(island, 0, 0).x < eyes.x)
+            verify(weather.mapToItem(island, 0, 0).x > eyes.x)
             verify(!badge.small)
             verify(findChild(island, "historyChipText").visible)
             island.compactLayout = "minimal"
-            verify(clock.visible && eyes.visible && badge.small)
-            verify(!weather.visible)
+            verify(clock.visible && eyes.visible && badge.small && weather.visible)
             island.player = stage.fakePlayer({})
             tryCompare(island, "musicSummary", true)
-            verify(clock.visible && !weather.visible && badge.small)
+            const title = findChild(island, "compactTitle")
+            verify(title.visible)
             island.compactLayout = "centered"
-            verify(weather.visible && badge.small)
-            compare(eyes.x + eyes.width / 2, island.width / 2)
+            const art = findChild(island, "compactMusicArt")
+            tryVerify(() => Math.abs(island.width - island.size.w) < .01)
+            verify(title.mapToItem(island, 0, 0).x >= art.mapToItem(island, art.width, 0).x)
+            verify(title.mapToItem(island, title.width, 0).x <= eyes.x)
+            verify(!findChild(island, "bars"))
+            const gap = weather.mapToItem(island, 0, 0).x - (eyes.x + eyes.width)
+            verify(gap >= 8 && gap <= 12, "gap: " + gap)
+            const shortWidth = island.width
+            island.player = stage.fakePlayer({ track: "A substantially longer track title ".repeat(12) })
+            tryVerify(() => island.width > shortWidth)
+            tryVerify(() => title.scrollX < 0, 3500)
+        }
+
+        function test_compact_anchors_survive_repeated_expansion() {
+            const { island } = make(null)
+            island.character = { enabled: true, style: "eyes", eyeSize: 11, spacing: 6, color: "#ffffff", speed: 100 }
+            island.weather = { code: 0, temperature: 18, hours: [] }
+            island.newNotifications = 2
+            island.refreshGlance()
+            const eyes = findChild(island, "characterEyes")
+            const weather = findChild(island, "compactWeatherSummary")
+            const clock = findChild(island, "glanceTime")
+            const badge = findChild(island, "historyChip")
+
+            function checkPositions() {
+                verify(clock.visible && eyes.visible && weather.visible && badge.visible)
+                const x = item => item.mapToItem(island, 0, 0).x
+                if (!island.musicSummary)
+                    fuzzyCompare(x(eyes) + eyes.width / 2, island.width / 2, .01)
+                fuzzyCompare(x(clock), 12, .01)
+                fuzzyCompare(x(badge) + badge.width, island.width - 12, .01)
+                verify(x(clock) + clock.width <= x(eyes))
+                verify(x(eyes) + eyes.width <= x(weather))
+                verify(x(weather) + weather.width <= x(badge))
+            }
+
+            for (const status of [L.Status.Playing, L.Status.Paused]) {
+                island.player = stage.fakePlayer({ playbackStatus: status, track: "A long track title ".repeat(10) })
+                for (let cycle = 0; cycle < 20; ++cycle) {
+                    const layout = ["centered", "classic", "minimal"][cycle % 3]
+                    island.compactLayout = layout
+                    island.open = true
+                    // Exercise both interrupted morphs and fully expanded windows.
+                    if (cycle % 2 === 0)
+                        wait(45)
+                    else
+                        tryVerify(() => Math.abs(island.width - island.size.w) < .01)
+                    island.open = false
+                    tryCompare(island, "mode", status === L.Status.Playing ? "compact" : "idle")
+                    checkPositions()
+                    tryVerify(() => Math.abs(island.width - island.size.w) < .01)
+                    checkPositions()
+                    compare(island.compactLayout, layout)
+                }
+            }
         }
 
         function test_effects_follow_the_animated_edge() {
             const { island } = make({})
-            island.audioLevel = .49
+            island.audioBands = Array(40).fill(.49)
             island.weather = { code: 61, temperature: 8 }
             island.weatherEffects = { effects: true, rainEffect: true, snowEffect: true }
             const effect = findChild(island, "pillWeather")
             const musicEdge = findChild(effect, "musicEdge")
             verify(effect.musicActive)
             tryVerify(() => musicEdge.visible)
-            verify(effect.barCount >= 40 && effect.barCount <= 60)
-            compare(musicEdge.y, island.height - .6)
+            verify(musicEdge.barCount > 0 && musicEdge.barCount <= 40)
+            compare(musicEdge.y, island.height - musicEdge.overlap)
             const drop = findChild(effect, "edgeParticle-0")
             verify(drop.source.toString().endsWith("raindrop.svg"))
             island.pill = true
             island.barHeight = 42
             tryCompare(island, "height", 42)
             tryCompare(island, "pillAmount", 1)
-            compare(musicEdge.y, island.height - .6)
+            compare(musicEdge.y, island.height - musicEdge.overlap)
             island.weather = { code: 71, temperature: -2 }
             tryVerify(() => findChild(effect, "edgeParticle-0").source.toString().endsWith("snowflake.svg"))
             const snow = findChild(effect, "edgeParticle-0")
             verify(snow.width >= 3 && snow.width <= 7)
             island.player = null
             verify(!effect.musicActive)
-            verify(!musicEdge.visible)
+            tryVerify(() => !musicEdge.visible)
             compare(island.inputRect.height, island.height)
         }
 
@@ -461,11 +515,11 @@ Item {
             compare(findChild(island, "historyChip").visible, false)
         }
 
-        function test_history_chip_hidden_off_idle() {
+        function test_history_chip_stays_visible_during_music() {
             const { island } = make({})
             island.newNotifications = 3
             compare(island.mode, "compact")
-            compare(findChild(island, "historyChip").visible, false)
+            tryCompare(findChild(island, "historyChip"), "visible", true)
         }
 
         function test_history_chip_widens_idle() {
@@ -824,11 +878,11 @@ Item {
 
         function test_cover_colour_tints_music() {
             const { island } = make({ position: 50000000, length: 200000000 })
-            compare(findChild(island, "bars").color, Qt.color("#e8e2d0"))
+            compare(findChild(island, "musicEdge").tint, Qt.color("#e8e2d0"))
             compare(island.musicTint, island.palette.accent)
             island.coverTinted = true
             island.coverTint = "#e0403a"
-            tryCompare(findChild(island, "bars"), "color", Qt.color("#e0403a"))
+            tryCompare(findChild(island, "musicEdge"), "tint", Qt.color("#e0403a"))
             compare(island.musicTint, Qt.color("#e0403a"))
             mouseMove(island, 10, 10)
             tryCompare(island, "mode", "peek")
@@ -955,27 +1009,30 @@ Item {
             compare(findChild(island, "lyricsToggle").visible, false)
         }
 
-        function test_bars_follow_sound_level() {
+        function test_spectrum_separates_bands_and_retracts() {
             const { island } = make({})
-            compare(island.wantsLevel, true)
-            const bar = findChild(island, "bar1")
-            island.audioLevel = 0
-            tryCompare(bar, "height", 3)
-            island.audioLevel = 1
-            tryVerify(() => bar.height > 8)
-            island.audioLevel = 0
-            tryCompare(bar, "height", 3)
-            // Paused: no level wanted and the bars rest.
-            const paused = make({ playbackStatus: L.Status.Paused }).island
-            compare(paused.wantsLevel, false)
+            compare(island.wantsSpectrum, true)
+            island.audioBands = Array.from({ length: 40 }, (_, index) => index < 20 ? .9 : .2)
+            const edge = findChild(island, "musicEdge")
+            tryCompare(edge, "reveal", 1)
+            const bass = findChild(edge, "spectrumBar0")
+            const treble = findChild(edge, "spectrumBar" + (edge.barCount - 1))
+            verify(bass.height > treble.height + 8)
+            verify(bass.width >= 2 && bass.width <= 4)
+            compare(edge.y + edge.overlap, island.height)
+            island.player = stage.fakePlayer({ playbackStatus: L.Status.Paused })
+            verify(!island.wantsSpectrum)
+            verify(edge.reveal > 0)
+            tryCompare(edge, "reveal", 0)
+            verify(!edge.visible)
         }
 
         function test_level_only_wanted_while_bars_show() {
             const { island } = make({})
-            compare(island.wantsLevel, true)
+            compare(island.wantsSpectrum, true)
             mouseMove(island, 10, 10)
             tryCompare(island, "mode", "peek")
-            tryCompare(island, "wantsLevel", false)
+            tryCompare(island, "wantsSpectrum", false)
         }
 
         function test_light_theme_reaches_everything() {
@@ -1281,9 +1338,10 @@ Item {
         function test_compact_with_player() {
             const { island } = make()
             compare(island.mode, "compact")
-            tryCompare(island, "width", 260)
+            tryVerify(() => Math.abs(island.width - island.size.w) < .01)
+            verify(island.width < island.compactWidth)
             tryCompare(island, "height", 32)
-            compare(findChild(island, "bars").running, true)
+            verify(island.wantsSpectrum)
             const paused = make({ playbackStatus: L.Status.Paused }).island
             // A paused player no longer takes a turn; the pill goes back to idle.
             compare(paused.mode, "idle")
@@ -1804,7 +1862,7 @@ Item {
             tryCompare(island, "wantsLyrics", true)
             tryVerify(() => island.width > island.compactWidth)
             const area = findChild(island, "compactTitle")
-            compare(area.scrolls, false)
+            tryCompare(area, "scrolls", false)
             // Centred between the cover and the bars.
             const text = findChild(island, "compactTitleText")
             tryVerify(() => Math.abs((text.mapToItem(island, 0, 0).x + text.width / 2)

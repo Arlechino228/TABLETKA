@@ -6,53 +6,24 @@ Item {
     property bool running: false
     property bool musicActive: false
     property color musicTint: "#add6e5"
-    property real level: -1
+    property var bands: []
+    readonly property bool spectrumShowing: musicEdge.showing
     property real edgeRadius: 0
 
     readonly property real edgeLeft: Math.min(width / 2, edgeRadius + 2)
     readonly property real edgeWidth: Math.max(0, width - 2 * edgeLeft)
     readonly property real edgeY: height
-    readonly property int barCount: Math.max(40, Math.min(60, Math.round(edgeWidth / 4)))
     readonly property bool rain: kind === "rain"
     readonly property bool snow: kind === "snow"
-    property real envelope: musicActive ? Math.sqrt(Math.min(1, Math.max(0, level))) : 0
-    Behavior on envelope {
-        enabled: effect.musicActive
-        NumberAnimation { duration: 85; easing.type: Easing.OutQuad }
-    }
-
-    Item {
+    AudioSpectrumEdge {
+        id: musicEdge
         objectName: "musicEdge"
-        visible: effect.musicActive && effect.envelope > .015
+        active: effect.musicActive
+        bands: effect.bands
+        tint: effect.musicTint
         x: effect.edgeLeft
-        y: effect.edgeY - 0.6
+        y: effect.edgeY - overlap
         width: effect.edgeWidth
-        Repeater {
-            // Keep the delegate pool stable while the shape is resizing.
-            model: effect.musicActive ? 60 : 0
-            Rectangle {
-                required property int index
-                visible: index < effect.barCount
-                readonly property real cell: effect.edgeWidth / effect.barCount
-                readonly property real reach: .38 + (index * 29 % 21) / 34
-                x: cell * index
-                y: 0
-                width: Math.min(2, cell * .76)
-                height: .7 + effect.envelope * reach * 7
-                radius: Math.min(width / 2, .8)
-                color: effect.musicTint
-                opacity: .63
-            }
-        }
-        // The narrow join covers the antialiased boundary under the bars.
-        Rectangle {
-            y: 0
-            width: parent.width
-            height: 1 + .6 * effect.envelope
-            radius: .55
-            color: effect.musicTint
-            opacity: .46
-        }
     }
 
     Rectangle {

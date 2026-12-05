@@ -885,13 +885,29 @@ function newApps(before, after) {
 // Apps recording from a microphone, leaving out the island's own level meter and Plasma's.
 function recordingApps(streams) {
     const names = []
+
     for (const s of streams) {
         if (s.virtualStream)
             continue
-        const name = (s.client && s.client.name) || (s.properties && s.properties["application.name"]) || ""
-        if (name && name !== "dynamic-island" && name !== "plasmashell" && !names.includes(name))
+
+        const props = s.properties || {}
+
+        if (String(props["stream.monitor"]) === "true" ||
+            String(props["stream.capture.sink"]) === "true")
+            continue
+
+        const name = (s.client && s.client.name)
+            || props["application.name"]
+            || ""
+
+        if (name &&
+            name !== "dynamic-island" &&
+            name !== "plasmashell" &&
+            !names.includes(name)) {
             names.push(name)
+        }
     }
+
     return names
 }
 

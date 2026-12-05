@@ -60,7 +60,13 @@ Window {
 
     SoundSource {
         id: soundSource
-        monitorOutput: (prefs.style.liveBars && island.wantsLevel) || island.characterWantsLevel
+        monitorOutput: island.characterWantsLevel
+    }
+
+    AudioSpectrum {
+        id: outputSpectrum
+        active: island.wantsSpectrum
+        output: soundSource.defaultOutput?.name || ""
     }
 
     ClipboardHistory { id: clipboardHistory }
@@ -357,7 +363,7 @@ Window {
         onTranslucentChanged: root.updateBlur()
         onBlurBehindChanged: root.updateBlur()
         liveEdge: prefs.style.liveBars
-        audioLevel: prefs.style.liveBars ? soundSource.outputLevel : -1
+        audioBands: outputSpectrum.bands
         pillLyrics: prefs.behaviour.pillLyrics
         coverTinted: coverColor.valid
         coverTint: coverColor.valid ? coverColor.color : "transparent"

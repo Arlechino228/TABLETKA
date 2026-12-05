@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Shapes
+import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import "logic.js" as L
 import "weather.js" as W
@@ -42,10 +43,9 @@ Item {
     palette.brightText: theme.brightText
     // What the window's blur should cover: the island's shape while it's visible.
     readonly property real blurRadius: notch.r
-    // The speakers' level (0..1) for the bars, or -1; wantsLevel says when it's needed.
-    property real audioLevel: -1
+    property var audioBands: []
     property bool liveEdge: true
-    readonly property bool wantsLevel: edgeMusicEnabled && effectsVisible
+    readonly property bool wantsSpectrum: liveEdge && edgeMusicEnabled && effectsVisible
     // The current lyric line takes the title's place on the pill. wantsLyrics says when lyrics
     // are worth asking for; LyricsSource does the asking (and only then).
     property bool pillLyrics: true
@@ -53,23 +53,12 @@ Item {
     readonly property bool showsLyricLine: wantsLyrics && lyrics !== null && lyrics.state === "synced"
     readonly property string pillLyric: showsLyricLine ? L.lyricTextAt(lyrics.lines, clock.value / 1000) : ""
     // The line's own width, so the pill can grow to fit it rather than scroll it.
-    TextMetrics {
-        id: lyricMetrics
-        font.pixelSize: 12
-        font.weight: Font.DemiBold
-        text: island.pillLyric
-    }
-    // The width the compact pill needs for the line, and the most it may take on the screen.
-    // 8 + 18 for the cover, 8 either side of the words, 18 for the bars and 10 at the edge.
-    readonly property int compactPillWidth: {
-        if (!showsLyricLine)
-            return compactWidth
-        const room = Math.ceil(lyricMetrics.advanceWidth) + 8 + 18 + 8 + 8 + 18 + 10 + 4
-        if (room <= compactWidth)
-            return compactWidth
-        // A line that needs a wider pill gets a little air on either side of it.
-        const most = Math.max(compactWidth, (parent ? parent.width : 900) - 20 - indicatorWidth - characterWidth)
-        return Math.min(room + 24, most)
+    readonly property real compactPillWidth: {
+        if (!musicSummary)
+            return compactWidth + indicatorWidth + characterWidth
+        const left = musicRow.implicitWidth + musicRow.anchors.leftMargin + (leftSummary.visible ? 12 + leftSummary.implicitWidth : 0)
+        const available = parent?.width > 0 ? parent.width - 20 : 880
+        return Math.max(0, Math.min(left + compactRightWidth + characterWidth + (hasCharacter ? 12 : 0), available))
     }
     property bool coverTinted: false
     property color coverTint: "transparent"
@@ -90,15 +79,17 @@ Item {
     // NotificationHistory for the Notifications tab, and its new count for the tab's badge.
     property var history: null
     property int newNotifications: 0
-    readonly property bool musicSummary: mode === "compact" && activity === "music" && hasCharacter
-                                                 && idleMode === "glances" && glance.kind === "clock" && !showsLyricLine
-    readonly property bool showHistoryChip: (mode === "idle" || musicSummary) && idleMode === "glances" && newNotifications > 0
-    readonly property bool centeredFace: (mode === "idle" || musicSummary) && idleMode === "glances"
-                                                      && (glance.kind === "clock" || glance.kind === "none")
-                                                      && compactLayout === "centered"
-    readonly property bool minimalFace: compactLayout === "minimal" && (mode === "idle" || musicSummary)
-                                         && idleMode === "glances" && (glance.kind === "clock" || glance.kind === "none")
-    readonly property real faceCenter: centeredFace ? width / 2 : width - 8 - characterWidth / 2 + 4
+    readonly property bool musicSummary: mode === "compact" && activity === "music" && player !== null
+    readonly property bool showHistoryChip: (musicSummary || mode === "idle" && idleMode === "glances") && newNotifications > 0
+    readonly property bool compactSummary: musicSummary
+        || mode === "idle" && idleMode === "glances" && (glance.kind === "clock" || glance.kind === "none")
+    readonly property bool minimalFace: compactLayout === "minimal"
+    readonly property real faceCenter: musicSummary ? width - compactRightWidth - 10 - (characterWidth - 8) / 2
+        : compactSummary ? width / 2 : width - 8 - characterWidth / 2 + 4
+    readonly property real compactRightWidth: 12
+        + (historyChip.visible ? historyChip.width + (weatherSummary.visible || showIndicators ? 6 : 0) : 0)
+        + (weatherSummary.visible ? weatherSummary.implicitWidth + (showIndicators ? 6 : 0) : 0)
+        + (showIndicators ? indicators.implicitWidth : 0)
     readonly property real historyChipWidth: showHistoryChip ? historyChip.width + 8 : 0
     signal notificationsLeft()
     property string extraTool: "clipboard"
@@ -150,7 +141,7 @@ Item {
     readonly property bool characterShown: hasCharacter && visible && !tucked && !hiddenByUser
         && (mode === "idle" || mode === "compact" || mode === "alert")
     readonly property bool tracksCursor: characterMotion && character.sensitivity > 0
-    readonly property bool characterWantsLevel: characterMotion && playing && character.music
+    readonly property bool characterWantsLevel: characterMotion && playing && !!character.music
     property real musicMotion: characterWantsLevel && sound ? Math.max(0, Math.min(1, sound.outputLevel ?? 0)) : 0
     Behavior on musicMotion {
         enabled: island.characterWantsLevel
@@ -351,12 +342,14 @@ Item {
     readonly property bool playing: player !== null && player.playbackStatus === L.Status.Playing
 
     readonly property var sizes: ({
-        idle: { w: (idleMode !== "glances" ? idleWidth
+        idle: { w: Math.max((idleMode !== "glances" ? idleWidth
                     : glance.kind === "event" ? Math.max(idleWidth, glance.link ? 290 : 230)
-                    : glance.kind === "deviceLow" ? Math.max(idleWidth, 230)
-                    : glance.kind === "clock" && glance.updates > 0 && compactLayout !== "minimal" ? idleWidth + 44
-                    : idleWidth) + indicatorWidth + historyChipWidth + characterWidth, h: barHeight, r: cornerRadius },
-        compact: { w: compactPillWidth + indicatorWidth + characterWidth, h: barHeight, r: cornerRadius },
+                    : glance.kind === "deviceLow" ? Math.max(idleWidth, 230) : idleWidth)
+                    + indicatorWidth + historyChipWidth + characterWidth,
+                    compactSummary && !musicSummary
+                        ? 2 * Math.max(leftSummary.visible ? leftSummary.implicitWidth + 18 : 0, compactRightWidth)
+                          + characterWidth : 0), h: barHeight, r: cornerRadius },
+        compact: { w: compactPillWidth, h: barHeight, r: cornerRadius },
         // Music is wider for its previous / play-pause / next buttons.
         peek: activity === "jobs" ? { w: 360, h: 22 + jobRows * 42, r: 20 } : { w: activity === "music" ? 390 : 330, h: 60, r: 20 },
         // 14 + 18: panelLoader's top and bottom margins.
@@ -400,8 +393,10 @@ Item {
         if ((mode === "open" || mode === "peek") && player && player.updatePosition)
             player.updatePosition()
         // Whether the cover was on the pill just before the panel opened, for its flight in.
-        if (mode !== "open" && mode !== "alert")
+        if (mode !== "open" && mode !== "alert") {
             musicWasShown = musicShown
+            musicCoverWasCompact = mode === "compact"
+        }
     }
 
     function step(dir) {
@@ -479,12 +474,12 @@ Item {
         anchors.fill: parent
         z: 1
         edgeRadius: Math.min(island.width / 2, notch.r)
-        visible: running || musicActive
+        visible: running || spectrumShowing
         running: !!island.weatherEffects?.effects && island.visible && island.effectsVisible
                  && !island.hiddenByUser && !island.userIdle && !island.character?.reducedMotion
                  && island.character?.compactMotion !== false && kind !== ""
-        musicActive: island.liveEdge && island.edgeMusicEnabled && island.effectsVisible && island.audioLevel >= 0
-        level: island.audioLevel
+        musicActive: island.wantsSpectrum
+        bands: island.audioBands
         musicTint: island.coverTinted ? island.coverTint : island.palette.brightText
         kind: {
             const code = island.weather?.code ?? -1
@@ -693,7 +688,8 @@ Item {
     }
 
     Slide {
-        shown: (island.mode === "idle" && island.idleMode !== "nothing") || island.musicSummary
+        id: idleSlide
+        shown: island.mode === "idle" && island.idleMode !== "nothing"
 
         Row {
             objectName: "glanceRow"
@@ -763,152 +759,6 @@ Item {
 
         }
 
-        Row {
-            id: leftSummary
-            visible: island.idleMode === "glances" && island.glance.kind === "clock"
-            anchors.left: parent.left
-            anchors.leftMargin: 12
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
-            Text {
-                objectName: "glanceTime"
-                visible: !!island.glance.showTime
-                anchors.verticalCenter: parent.verticalCenter
-                text: island.glance.time || ""
-                color: palette.windowText
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-                font.features: { "tnum": 1 }
-            }
-        }
-
-        Row {
-            id: weatherSummary
-            objectName: "compactWeatherSummary"
-            visible: leftSummary.visible && !island.minimalFace
-                     && (island.glance.showWeather || island.glance.updates > 0)
-            anchors.left: island.centeredFace ? undefined : leftSummary.right
-            anchors.leftMargin: 6
-            anchors.right: island.centeredFace ? (historyChip.visible ? historyChip.left : parent.right) : undefined
-            anchors.rightMargin: historyChip.visible ? 6 : 12 + island.indicatorWidth
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 5
-            Kirigami.Icon {
-                visible: !!island.glance.showWeather
-                anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                height: 14
-                source: W.describe(island.weather ? island.weather.code : -1).icon
-                color: palette.placeholderText
-                isMask: true
-            }
-            Text {
-                objectName: "glanceWeather"
-                visible: !!island.glance.showWeather
-                anchors.verticalCenter: parent.verticalCenter
-                text: island.weather ? island.weather.temperature + "°" : ""
-                color: palette.placeholderText
-                font.pixelSize: 12
-                font.features: { "tnum": 1 }
-            }
-            Rectangle {
-                visible: island.glance.updates > 0 && (island.glance.showTime || island.glance.showWeather)
-                anchors.verticalCenter: parent.verticalCenter
-                width: 1
-                height: 12
-                color: palette.dark
-            }
-            Kirigami.Icon {
-                visible: island.glance.updates > 0
-                anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                height: 14
-                source: "update-none"
-                fallback: "view-refresh"
-                color: palette.windowText
-                isMask: true
-            }
-            Item {
-                visible: island.glance.updates > 0
-                anchors.verticalCenter: parent.verticalCenter
-                width: updatesCount.implicitWidth
-                height: updatesCount.implicitHeight
-                Text {
-                    id: updatesCount
-                    objectName: "glanceUpdates"
-                    text: island.glance.updates || ""
-                    color: palette.windowText
-                    font.pixelSize: 12
-                    font.weight: Font.DemiBold
-                    font.features: { "tnum": 1 }
-                }
-                // Opens the list of updates; covers the icon before the count too.
-                MouseArea {
-                    objectName: "glanceUpdatesArea"
-                    anchors.fill: parent
-                    anchors.margins: -8
-                    anchors.leftMargin: -26
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        island.requestedTab = "updates"
-                        island.open = true
-                    }
-                }
-            }
-        }
-
-        // Same shape as the jobs chip, in amber, so new notifications never read as a download or the battery.
-        Rectangle {
-            id: historyChip
-            objectName: "historyChip"
-            visible: island.showHistoryChip
-            anchors.verticalCenter: parent.verticalCenter
-            readonly property bool small: island.centeredFace || island.minimalFace
-            x: island.minimalFace ? island.faceCenter + island.characterWidth / 2 - 3
-               : parent.width - width - 12 - island.indicatorWidth - (island.centeredFace ? 0 : island.characterWidth)
-            anchors.verticalCenterOffset: island.minimalFace && island.hasCharacter ? -7 : 0
-            width: small ? 6 : historyRow.implicitWidth + 12
-            height: small ? 6 : 18
-            radius: height / 2
-            color: small ? "#ffb340" : historyArea.containsMouse ? "#4a3815" : "#33270f"
-            // Opens the Notifications tab.
-            MouseArea {
-                id: historyArea
-                objectName: "historyChipArea"
-                anchors.fill: parent
-                anchors.margins: -5
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    island.requestedTab = "notifications"
-                    island.open = true
-                }
-            }
-            Row {
-                id: historyRow
-                visible: !historyChip.small
-                anchors.centerIn: parent
-                spacing: 4
-                Kirigami.Icon {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 11
-                    height: 11
-                    source: "notifications"
-                    color: "#ffb340"
-                    isMask: true
-                }
-                Text {
-                    objectName: "historyChipText"
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: island.newNotifications
-                    color: "#ffb340"
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                    font.features: { "tnum": 1 }
-                }
-            }
-        }
-
         IdleArt {
             objectName: "idleArt"
             visible: island.mode === "idle" && island.idleMode === "animation" && island.idleAnimation.startsWith("builtin:")
@@ -943,7 +793,159 @@ Item {
     readonly property color timerTint: timer && timer.pomodoro ? (timer.phase === "work" ? "#ff6b5a" : "#30d158") : palette.brightText
     readonly property string timerText: timerActive ? L.countdownText(timer.paused ? timer.pausedRemainingMs : timer.remainingMs) : ""
 
-    // Jobs never use a circle, so they can't be mistaken for the idle battery ring.
+    // Summary items keep their parent and anchors across playback and expansion.
+    Row {
+        id: leftSummary
+        opacity: island.musicSummary ? musicSlide.opacity : idleSlide.opacity
+        visible: island.musicSummary ? island.glances.time
+            : island.compactSummary && island.glance.kind === "clock" && !!island.glance.showTime
+        anchors.left: parent.left
+        anchors.leftMargin: 12
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 6
+        Text {
+            objectName: "glanceTime"
+            visible: island.musicSummary ? island.glances.time : !!island.glance.showTime
+            anchors.verticalCenter: parent.verticalCenter
+            text: {
+                island.glanceTick
+                return island.glance.time || Qt.formatTime(island.now(), "HH:mm")
+            }
+            color: palette.windowText
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            font.features: { "tnum": 1 }
+        }
+    }
+
+    Row {
+        id: weatherSummary
+        opacity: island.musicSummary ? musicSlide.opacity : idleSlide.opacity
+        objectName: "compactWeatherSummary"
+        readonly property bool hasWeather: island.musicSummary
+            ? !!island.glances.weather && Number.isFinite(island.weather?.temperature)
+            : !!island.glance.showWeather
+        visible: island.compactSummary && (hasWeather || (!island.musicSummary && island.glance.updates > 0))
+        anchors.right: historyChip.visible ? historyChip.left : parent.right
+        anchors.rightMargin: historyChip.visible ? 6 : 12
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 5
+        Kirigami.Icon {
+            visible: weatherSummary.hasWeather
+            anchors.verticalCenter: parent.verticalCenter
+            width: 14
+            height: 14
+            source: W.describe(island.weather ? island.weather.code : -1).icon
+            color: palette.placeholderText
+            isMask: true
+        }
+        Text {
+            objectName: "glanceWeather"
+            visible: weatherSummary.hasWeather
+            anchors.verticalCenter: parent.verticalCenter
+            text: island.weather ? island.weather.temperature + "°" : ""
+            color: palette.placeholderText
+            font.pixelSize: 12
+            font.features: { "tnum": 1 }
+        }
+        Rectangle {
+            visible: !island.musicSummary && island.glance.updates > 0 && (island.glance.showTime || island.glance.showWeather)
+            anchors.verticalCenter: parent.verticalCenter
+            width: 1
+            height: 12
+            color: palette.dark
+        }
+        Kirigami.Icon {
+            visible: !island.musicSummary && island.glance.updates > 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: 14
+            height: 14
+            source: "update-none"
+            fallback: "view-refresh"
+            color: palette.windowText
+            isMask: true
+        }
+        Item {
+            visible: !island.musicSummary && island.glance.updates > 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: updatesCount.implicitWidth
+            height: updatesCount.implicitHeight
+            Text {
+                id: updatesCount
+                objectName: "glanceUpdates"
+                text: island.glance.updates || ""
+                color: palette.windowText
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+                font.features: { "tnum": 1 }
+            }
+            // Opens the list of updates; covers the icon before the count too.
+            MouseArea {
+                objectName: "glanceUpdatesArea"
+                anchors.fill: parent
+                anchors.margins: -8
+                anchors.leftMargin: -26
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    island.requestedTab = "updates"
+                    island.open = true
+                }
+            }
+        }
+    }
+
+    // Same shape as the jobs chip, in amber, so new notifications never read as a download or the battery.
+    Rectangle {
+        id: historyChip
+        opacity: island.musicSummary ? musicSlide.opacity : idleSlide.opacity
+        objectName: "historyChip"
+        visible: island.showHistoryChip
+        anchors.verticalCenter: parent.verticalCenter
+        readonly property bool small: island.compactLayout !== "classic"
+        anchors.right: parent.right
+        anchors.rightMargin: 12 + (island.compactSummary ? 0 : island.indicatorWidth + island.characterWidth)
+        width: small ? 6 : historyRow.implicitWidth + 12
+        height: small ? 6 : 18
+        radius: height / 2
+        color: small ? "#ffb340" : historyArea.containsMouse ? "#4a3815" : "#33270f"
+        // Opens the Notifications tab.
+        MouseArea {
+            id: historyArea
+            objectName: "historyChipArea"
+            anchors.fill: parent
+            anchors.margins: -5
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                island.requestedTab = "notifications"
+                island.open = true
+            }
+        }
+        Row {
+            id: historyRow
+            visible: !historyChip.small
+            anchors.centerIn: parent
+            spacing: 4
+            Kirigami.Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 11
+                height: 11
+                source: "notifications"
+                color: "#ffb340"
+                isMask: true
+            }
+            Text {
+                objectName: "historyChipText"
+                anchors.verticalCenter: parent.verticalCenter
+                text: island.newNotifications
+                color: "#ffb340"
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                font.features: { "tnum": 1 }
+            }
+        }
+    }
+
     component JobTile: Rectangle {
         width: 18
         height: 18
@@ -993,60 +995,76 @@ Item {
     }
 
 
+    RowLayout {
+        id: musicRow
+        objectName: "compactMusicRow"
+        visible: island.musicSummary
+        opacity: musicSlide.opacity
+        clip: true
+        anchors.left: leftSummary.visible ? leftSummary.right : parent.left
+        anchors.leftMargin: leftSummary.visible ? 10 : 12
+        anchors.right: parent.right
+        anchors.rightMargin: island.compactRightWidth + island.characterWidth + (island.hasCharacter ? 12 : 0)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 6
+
+        CoverArt {
+            id: compactArt
+            objectName: "compactMusicArt"
+            Layout.preferredWidth: 18
+            Layout.preferredHeight: 18
+            radius: 6
+            source: island.artUrl
+            fallbackIcon: art.fallbackIcon
+        }
+        Item {
+            id: titleSlot
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredWidth: Math.min(compactTitle.lyric ? island.compactWidth * 2 : island.compactWidth,
+                                            compactTitleText.implicitWidth)
+            implicitHeight: compactTitleText.implicitHeight
+        }
+        Item {
+            visible: island.jobs.count > 0
+            implicitWidth: musicJobChip.width
+            implicitHeight: musicJobChip.height
+            JobChip { id: musicJobChip }
+        }
+
+    }
+
     Slide {
+        id: musicSlide
         shown: island.showMusic
 
         CoverArt {
             id: art
-            readonly property int side: island.mode === "peek" ? 34 : 18
-            width: side
-            height: side
-            radius: Math.round(side * 0.36)
-            visible: !island.musicSummary || !island.minimalFace
-            x: island.mode === "peek" ? 12 : !island.musicSummary ? 8
-               : (island.centeredFace ? leftSummary.x + leftSummary.width : weatherSummary.x + weatherSummary.width) + 7
-            y: (island.height - side) / 2
-            source: island.player ? island.artUrl : ""
-            fallbackIcon: island.player ? island.player.iconName || island.player.desktopEntry || "" : ""
+            visible: island.mode === "peek"
+            width: 34
+            height: width
+            radius: 12
+            x: 12
+            y: (island.height - height) / 2
+            source: island.artUrl
+            fallbackIcon: island.player?.iconName || island.player?.desktopEntry || ""
         }
 
-        Bars {
-            id: musicBars
-            objectName: "bars"
-            visible: island.mode === "compact" && (!island.musicSummary || !island.minimalFace)
-            running: island.playing
-            level: island.audioLevel
-            color: island.coverTinted ? island.coverTint : palette.brightText
-            anchors.right: parent.right
-            anchors.rightMargin: island.musicSummary && island.centeredFace
-                ? island.width / 2 + island.characterWidth / 2 + 2
-                : 10 + island.indicatorWidth + island.characterWidth
-                     + (island.musicSummary ? island.historyChipWidth : 0)
-            anchors.verticalCenter: parent.verticalCenter
-        }
-
-        // The song title between the cover and the bars, or the lyric line being sung when there
+        // The song title after the cover, or the lyric line being sung when there
         // is one. A line too long for the gap scrolls slowly right to left, pausing at the start
         // of each pass.
         Item {
             id: compactTitle
             objectName: "compactTitle"
-            visible: island.mode === "compact" && (!island.musicSummary || !island.minimalFace)
-            anchors.left: art.right
-            anchors.leftMargin: 8
-            anchors.right: musicBars.left
-            anchors.rightMargin: 8
-            anchors.verticalCenter: art.verticalCenter
-            height: compactTitleText.implicitHeight
+            parent: titleSlot
+            visible: island.musicSummary
+            anchors.fill: parent
             clip: true
 
             readonly property bool lyric: island.showsLyricLine && island.pillLyric !== ""
             readonly property string title: lyric ? island.pillLyric : (island.player ? island.player.track || "" : "")
             readonly property int gap: 40
-            // The room the words will have once the pill has settled: while it grows for a lyric
-            // line this is already the end width, so a line that fits never starts scrolling.
-            readonly property real room: lyric ? Math.max(0, island.compactPillWidth - 70) : width
-            readonly property bool scrolls: compactTitleText.implicitWidth > room
+            readonly property bool scrolls: width > 0 && compactTitleText.implicitWidth > width + 1
             readonly property real distance: compactTitleText.implicitWidth + gap
             // 0 at the start of a pass; the marquee moves it left while a line scrolls.
             property real scrollX: 0
@@ -1060,7 +1078,7 @@ Item {
             function restartScroll() {
                 marqueeScroll.stop()
                 scrollX = 0
-                if (scrolls && visible)
+                if (scrolls && visible && !island.character?.reducedMotion)
                     marqueeScroll.start()
             }
 
@@ -1186,10 +1204,6 @@ Item {
             onClicked: island.player.Next()
         }
 
-        JobChip {
-            anchors.right: musicBars.left
-            anchors.rightMargin: 8
-        }
     }
 
     Slide {
@@ -1432,8 +1446,9 @@ Item {
         id: indicators
         objectName: "indicators"
         visible: island.showIndicators && (island.mode === "idle" || island.mode === "compact")
-        anchors.right: parent.right
-        anchors.rightMargin: 12 + island.characterWidth
+        anchors.right: island.compactSummary && weatherSummary.visible ? weatherSummary.left
+            : island.compactSummary && historyChip.visible ? historyChip.left : parent.right
+        anchors.rightMargin: island.compactSummary && (weatherSummary.visible || historyChip.visible) ? 6 : 12 + (island.compactSummary ? 0 : island.characterWidth)
         anchors.verticalCenter: parent.verticalCenter
         spacing: 6
         HoverHandler { id: indicatorHover }
@@ -1496,6 +1511,7 @@ Item {
         island: island
     }
     function landCover() { flyer.land() }
+    property bool musicCoverWasCompact: false
     property bool musicWasShown: false
     onMusicShownChanged: if (musicShown) musicWasShown = true
     function flyCoverIn() {
@@ -1503,7 +1519,7 @@ Item {
             return
         const target = panelLoader.item.coverTarget()
         if (target)
-            flyer.fly(art, target, panelLoader.item)
+            flyer.fly(musicCoverWasCompact ? compactArt : art, target, panelLoader.item)
     }
 
     Loader {
