@@ -4,6 +4,7 @@ Item {
     id: graph
     implicitHeight: 180
     property string source: ""
+    property color tint: palette.accent
     property bool editable: false
     property var points: []
     property string savedCurve: ""
@@ -47,7 +48,14 @@ Item {
     onSourceChanged: if ((!dirty || source === serialized) && !editing) reset()
     onPointsChanged: canvas.requestPaint()
     onSelectedChanged: canvas.requestPaint()
+    onTintChanged: canvas.requestPaint()
     Component.onCompleted: reset()
+
+    Rectangle {
+        anchors.fill: parent
+        radius: 14
+        color: palette.base
+    }
 
     Canvas {
         id: canvas
@@ -59,8 +67,9 @@ Item {
             ctx.reset()
             ctx.font = "10px sans-serif"
             ctx.lineWidth = 1
-            ctx.strokeStyle = "#414147"
-            ctx.fillStyle = "#aaaab2"
+            ctx.strokeStyle = graph.palette.mid
+            ctx.globalAlpha = 0.55
+            ctx.fillStyle = graph.palette.windowText
             ctx.textAlign = "right"
             for (let pct = 0; pct <= 100; pct += 25) {
                 const y = graph.yFor(pct * 2.55)
@@ -76,7 +85,10 @@ Item {
             if (!graph.points.length)
                 return
             ctx.beginPath()
-            ctx.strokeStyle = "#b7cafa"
+            ctx.globalAlpha = 1
+            ctx.lineJoin = "round"
+            ctx.lineCap = "round"
+            ctx.strokeStyle = graph.tint
             ctx.lineWidth = 2
             graph.points.forEach((point, index) => {
                 const x = graph.xFor(point.temp), y = graph.yFor(point.pwm)
@@ -86,7 +98,7 @@ Item {
             ctx.stroke()
             graph.points.forEach((point, index) => {
                 ctx.beginPath()
-                ctx.fillStyle = index === graph.selected ? "#ffffff" : "#b7cafa"
+                ctx.fillStyle = index === graph.selected ? graph.palette.windowText : graph.tint
                 ctx.arc(graph.xFor(point.temp), graph.yFor(point.pwm), index === graph.selected ? 6 : 4, 0, 2 * Math.PI)
                 ctx.fill()
             })

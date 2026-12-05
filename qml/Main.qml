@@ -6,8 +6,9 @@ import "logic.js" as L
 Window {
     id: root
 
-    width: 900
-    height: 460
+    width: Math.min(900, screen?.width || 900)
+    // Keep the layer surface stable as the island morphs. Only the island is in its input region.
+    height: Math.min(760, screen?.height || 760, screen?.desktopAvailableHeight || 760)
     visible: false
     color: "transparent"
     flags: Qt.FramelessWindowHint
@@ -66,7 +67,6 @@ Window {
 
     NotesStore { id: notesStore }
 
-    TodoStore { id: todoStore }
 
     NotificationLog { id: notificationLog }
 
@@ -331,6 +331,9 @@ Window {
         // The pill floats a little below the screen edge.
         y: 6 * island.pillAmount
         pill: prefs.style.look === "pill"
+        compactLayout: prefs.style.compactLayout
+        maxExpandedHeight: root.height - 6 - 8
+        maxExpandedWidth: root.width - 24
         palette.accent: prefs.style.accent
         player: source.player
         playerChoices: source.choices
@@ -353,6 +356,7 @@ Window {
         onBlurRadiusChanged: root.updateBlur()
         onTranslucentChanged: root.updateBlur()
         onBlurBehindChanged: root.updateBlur()
+        liveEdge: prefs.style.liveBars
         audioLevel: prefs.style.liveBars ? soundSource.outputLevel : -1
         pillLyrics: prefs.behaviour.pillLyrics
         coverTinted: coverColor.valid
@@ -381,15 +385,12 @@ Window {
         onLinkRequested: url => Qt.openUrlExternally(url)
         clipboard: clipboardHistory
         notes: notesStore
-        todos: todoStore
         lyrics: lyricsSource
         holidays: holidaySource
         observances: prefs.calendar.observances
-        onTodoDone: id => todoStore.setDone(id, true)
         history: history
         newNotifications: history.newCount
         onNotificationsLeft: history.leave()
-        links: L.parseLinks(prefs.tools.links)
         colors: L.toList(prefs.tools.colors)
         onColorPickRequested: SystemStatus.pickColor()
         onCopyRequested: text => clipboardHistory.copyText(text)
@@ -426,7 +427,7 @@ Window {
         powerBackend: PowerActions
         batteryBackend: SystemStatus
         idleMode: prefs.idle.mode
-        glances: ({ events: prefs.idle.events, battery: prefs.idle.battery, time: prefs.idle.time, weather: prefs.idle.weather, updates: prefs.idle.updates, todo: prefs.idle.todo, meetings: prefs.show.meetings })
+        glances: ({ events: prefs.idle.events, battery: prefs.idle.battery, time: prefs.idle.time, weather: prefs.idle.weather, updates: prefs.idle.updates, meetings: prefs.show.meetings })
         updates: updatesWatcher.count
         updatePackages: updatesWatcher.packages
         btDevices: btWatcher.devices
@@ -548,8 +549,6 @@ Window {
     }
 
     Component.onCompleted: {
-        // The first To-Do version's list, moved over once.
-        todoStore.importLegacy()
         updateInputRegion()
         PlasmaSettings.setOsdEnabled(!islandLevels)
         PlasmaSettings.setPopupsEnabled(!islandNotifications)

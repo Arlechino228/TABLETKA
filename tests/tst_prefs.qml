@@ -18,6 +18,7 @@ TestCase {
     function test_values_survive_restart() {
         const a = createTemporaryObject(prefsComp, tc)
         a.shape.height = 36
+        a.style.compactLayout = "minimal"
         a.calendar.icsUrls = ["https://a.example/x.ics", "https://b.example/y.ics"]
         a.quickButtons.hidden = ["lock"]
         a.character.eyeSize = 15
@@ -29,6 +30,7 @@ TestCase {
         wait(700)
         const b = createTemporaryObject(prefsComp, tc)
         compare(b.shape.height, 36)
+        compare(b.style.compactLayout, "minimal")
         compare(b.character.eyeSize, 15)
         compare(b.character.style, "robot")
         verify(!b.weather.effects)

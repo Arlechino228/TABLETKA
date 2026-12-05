@@ -4,7 +4,6 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import QtCore
 import org.kde.kirigami as Kirigami
-import Island
 import "logic.js" as L
 
 QQC.ApplicationWindow {
@@ -18,7 +17,7 @@ QQC.ApplicationWindow {
     property var blur: null
     signal tourRequested()
 
-    title: "Dynamic Island settings"
+    title: "TABLETKA Settings"
     width: 760
     height: 600
     minimumWidth: 620
@@ -29,17 +28,9 @@ QQC.ApplicationWindow {
     readonly property var calendarUrls: L.toList(prefs.calendar.icsUrls)
     readonly property var disabledUrls: L.toList(prefs.calendar.disabled)
     readonly property var lyricSourcesOff: L.toList(prefs.behaviour.lyricSourcesOff)
-    readonly property var links: L.parseLinks(prefs.tools.links)
     readonly property var knownApps: L.parseKnownApps(prefs.history.known)
     readonly property var offApps: L.toList(prefs.history.off)
     readonly property var urgentApps: L.toList(prefs.fullScreen.urgent)
-
-    function saveLinks(list) { prefs.tools.links = JSON.stringify(list) }
-    function moved(list, from, to) {
-        const out = list.slice()
-        out.splice(to, 0, out.splice(from, 1)[0])
-        return out
-    }
 
     function toggled(list, item, on) {
         const rest = list.filter(x => x !== item)
@@ -98,13 +89,12 @@ QQC.ApplicationWindow {
         })
     }
     readonly property var pages: [
-            { label: "Look", icon: "preferences-desktop-theme-global" },
+            { label: "Appearance", icon: "preferences-desktop-theme-global" },
             { label: "Behaviour", icon: "preferences-system-windows-behavior" },
             { label: "Alerts", icon: "preferences-desktop-notification" },
             { label: "When idle", icon: "preferences-desktop-screensaver" },
             { label: "Calendar", icon: "view-calendar" },
             { label: "Weather", icon: "weather-few-clouds" },
-            { label: "Quick links", icon: "link" },
             { label: "General", icon: "preferences-system" },
             { label: "Character", icon: "face-smile" },
             { label: "Effects", icon: "preferences-desktop-effects" }
@@ -195,7 +185,7 @@ QQC.ApplicationWindow {
             Layout.fillHeight: true
             currentIndex: win.page
             Page {
-                title: "Look"
+                title: "Appearance"
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
                     QQC.ButtonGroup { id: lookGroup }
@@ -211,6 +201,17 @@ QQC.ApplicationWindow {
                         QQC.ButtonGroup.group: lookGroup
                         checked: win.prefs.style.look === "pill"
                         onToggled: win.prefs.style.look = "pill"
+                    }
+                    SegmentedPills {
+                        Kirigami.FormData.label: qsTr("Compact layout:")
+                        namePrefix: "compactLayout-"
+                        options: [
+                            { key: "classic", label: qsTr("Classic") },
+                            { key: "minimal", label: qsTr("Minimal") },
+                            { key: "centered", label: qsTr("Centered character") }
+                        ]
+                        selectedKey: win.prefs.style.compactLayout
+                        onSelected: key => win.prefs.style.compactLayout = key
                     }
                     RowLayout {
                         Kirigami.FormData.label: "Accent colour:"
@@ -233,7 +234,7 @@ QQC.ApplicationWindow {
                                 }
                             }
                         }
-                        QQC.Button {
+                        PillButton {
                             text: "Custom…"
                             icon.name: "color-picker"
                             onClicked: accentDialog.open()
@@ -292,7 +293,7 @@ QQC.ApplicationWindow {
                                 }
                             }
                         }
-                        QQC.Button {
+                        PillButton {
                             objectName: "islandColorCustom"
                             text: "Custom…"
                             icon.name: "color-picker"
@@ -680,12 +681,6 @@ QQC.ApplicationWindow {
                         checked: win.prefs.idle.updates
                         onToggled: win.prefs.idle.updates = checked
                     }
-                    QQC.CheckBox {
-                        visible: win.prefs.idle.mode === "glances"
-                        text: "Next task from the To-Do list"
-                        checked: win.prefs.idle.todo
-                        onToggled: win.prefs.idle.todo = checked
-                    }
                     QQC.ComboBox {
                         id: artPicker
                         visible: win.prefs.idle.mode === "animation"
@@ -716,7 +711,7 @@ QQC.ApplicationWindow {
                             elide: Text.ElideMiddle
                             text: decodeURIComponent(artPicker.current.split("/").pop())
                         }
-                        QQC.Button {
+                        PillButton {
                             text: "Change…"
                             icon.name: "document-open"
                             onClicked: animationDialog.open()
@@ -813,7 +808,7 @@ QQC.ApplicationWindow {
                             placeholderText: "Secret address in iCal format"
                             onAccepted: addButton.clicked()
                         }
-                        QQC.Button {
+                        PillButton {
                             id: addButton
                             text: "Add"
                             enabled: /^https?:\/\//.test(newUrl.text.trim()) && !win.calendarUrls.includes(newUrl.text.trim())
@@ -832,7 +827,7 @@ QQC.ApplicationWindow {
                     }
                     RowLayout {
                         visible: win.calendar !== null && win.calendarUrls.length > 0
-                        QQC.Button {
+                        PillButton {
                             text: "Refresh now"
                             icon.name: "view-refresh"
                             onClicked: win.calendar.refresh()
@@ -877,7 +872,7 @@ QQC.ApplicationWindow {
                             placeholderText: "City name"
                             onAccepted: if (findButton.enabled) win.findCity(text.trim())
                         }
-                        QQC.Button {
+                        PillButton {
                             id: findButton
                             text: "Find"
                             enabled: cityField.text.trim() !== ""
@@ -906,83 +901,6 @@ QQC.ApplicationWindow {
                 }
             }
             Page {
-                title: "Quick links"
-                Kirigami.FormLayout {
-                    Layout.fillWidth: true
-                    // One child for the whole list: rows added later would otherwise land at the end of the form.
-                    ColumnLayout {
-                        Kirigami.FormData.label: "Links:"
-                        Kirigami.FormData.labelAlignment: Qt.AlignTop
-                        QQC.Label {
-                            visible: win.links.length === 0
-                            text: "None yet"
-                            opacity: 0.7
-                        }
-                        Repeater {
-                            model: win.links
-                            delegate: RowLayout {
-                                required property var modelData
-                                required property int index
-                                QQC.Label {
-                                    Layout.preferredWidth: 220
-                                    elide: Text.ElideRight
-                                    text: (modelData.name || L.linkName(modelData.url)) + "  ·  " + L.linkName(modelData.url)
-                                }
-                                QQC.ToolButton {
-                                    icon.name: "go-up"
-                                    text: "Move up"
-                                    display: QQC.AbstractButton.IconOnly
-                                    enabled: index > 0
-                                    QQC.ToolTip.text: text
-                                    QQC.ToolTip.visible: hovered
-                                    onClicked: win.saveLinks(win.moved(win.links, index, index - 1))
-                                }
-                                QQC.ToolButton {
-                                    icon.name: "edit-delete-remove"
-                                    text: "Remove"
-                                    display: QQC.AbstractButton.IconOnly
-                                    QQC.ToolTip.text: text
-                                    QQC.ToolTip.visible: hovered
-                                    onClicked: win.saveLinks(win.links.filter((_, i) => i !== index))
-                                }
-                            }
-                        }
-                    }
-                    QQC.TextField {
-                        id: linkAddress
-                        Kirigami.FormData.label: "Add a link:"
-                        Layout.preferredWidth: 280
-                        placeholderText: "Site or folder, e.g. ~/Documents"
-                        onAccepted: addLink.clicked()
-                    }
-                    RowLayout {
-                        QQC.TextField {
-                            id: linkName
-                            Layout.preferredWidth: 200
-                            placeholderText: "Name (optional)"
-                            onAccepted: addLink.clicked()
-                        }
-                        QQC.Button {
-                            id: addLink
-                            text: "Add"
-                            icon.name: "list-add"
-                            enabled: linkAddress.text.trim() !== ""
-                            onClicked: {
-                                const url = L.linkUrl(linkAddress.text, StandardPaths.writableLocation(StandardPaths.HomeLocation).toString())
-                                win.saveLinks(win.links.concat([{ name: linkName.text.trim(), url: url }]))
-                                linkAddress.clear()
-                                linkName.clear()
-                            }
-                        }
-                    }
-                    QQC.Label {
-                        text: "They open from the island: ⋯ → Quick links."
-                        opacity: 0.7
-                        font: Kirigami.Theme.smallFont
-                    }
-                }
-            }
-            Page {
                 title: "General"
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
@@ -992,14 +910,14 @@ QQC.ApplicationWindow {
                         checked: win.appConfig ? win.appConfig.autostart : false
                         onToggled: if (win.appConfig) win.appConfig.autostart = checked
                     }
-                    QQC.Button {
+                    PillButton {
                         objectName: "tourAgain"
                         Kirigami.FormData.label: "Getting started:"
                         text: "Show the tour again"
                         icon.name: "help-hint"
                         onClicked: win.tourRequested()
                     }
-                    QQC.Button {
+                    PillButton {
                         text: "Reset to defaults"
                         icon.name: "edit-reset"
                         onClicked: win.prefs.reset()
@@ -1045,7 +963,7 @@ QQC.ApplicationWindow {
                         value: win.prefs.character.spacing
                         onMoved: v => win.prefs.character.spacing = v
                     }
-                    QQC.Button {
+                    PillButton {
                         Kirigami.FormData.label: "Eye color:"
                         text: win.prefs.character.color
                         onClicked: {
@@ -1173,6 +1091,7 @@ QQC.ApplicationWindow {
         property string title
         default property alias content: column.data
         contentWidth: availableWidth
+        bottomPadding: Kirigami.Units.largeSpacing
         ColumnLayout {
             id: column
             width: pageView.availableWidth

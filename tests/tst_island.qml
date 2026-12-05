@@ -282,12 +282,6 @@ Item {
                 property var items: [{ id: "a", text: "Buy milk", done: false }]
                 property var nextOpen: ({})
                 property var log: []
-                // TodoStore's API
-                function add(t) {}
-                function setDone(id, d) {}
-                function remove(id) { log.push("remove:" + id); return { item: items[0], index: 0 } }
-                function restore(r) { log.push("restore:" + r.item.id) }
-                function clearDone() {}
                 // ClipboardHistory's API
                 function take(id) { log.push("take:" + id); return { item: { id: id }, index: 0 } }
                 function discard(t) { log.push("discard:" + t.item.id) }
@@ -305,23 +299,6 @@ Item {
             tryCompare(island, "height", 420)
             mouseMove(island, island.width - 20, island.height - 20)
             return panel
-        }
-
-        function test_undo_deleted_task() {
-            const { island } = make(null)
-            const store = createTemporaryObject(undoStoreFake, stage)
-            island.todos = store
-            const panel = openTab(island, "todo")
-            tryCompare(island, "height", 420)
-            mouseClick(findChild(island, "todoDelete0"))
-            compare(store.log, ["remove:a"])
-            const bar = findChild(island, "undoBar")
-            tryCompare(bar, "opacity", 1)
-            compare(findChild(island, "undoText").text, "Task deleted")
-            mouseClick(findChild(island, "undoButton"))
-            compare(store.log, ["remove:a", "restore:a"])
-            tryCompare(bar, "visible", false)
-            compare(island.open, true)
         }
 
         function test_undo_runs_out_and_discards_clipboard_image() {
@@ -353,44 +330,6 @@ Item {
             mouseClick(findChild(island, "clipDelete"))
             island.open = false
             tryCompare(store, "log", ["take:c1", "discard:c1"])
-        }
-
-        Component {
-            id: todoStoreFake
-            QtObject {
-                property var items: []
-                property var nextOpen: ({})
-                function add(t) {}
-                function setDone(id, d) {}
-                function remove(id) {}
-                function clearDone() {}
-            }
-        }
-
-        Component {
-            id: todoFake
-            QtObject {
-                property var nextOpen: ({ id: "t1", text: "Send invoice", done: false })
-            }
-        }
-
-        function test_idle_shows_next_task_and_ticks_it() {
-            const { island } = make(null)
-            const todos = createTemporaryObject(todoFake, stage)
-            island.todos = todos
-            island.refreshGlance()
-            compare(island.glance.kind, "todo")
-            compare(findChild(island, "glanceTitle").text, "Send invoice")
-            tryCompare(island, "width", 250)
-            let ticked = ""
-            island.todoDone.connect(id => ticked = id)
-            mouseClick(findChild(island, "glanceTodoCheck"))
-            compare(ticked, "t1")
-            // Ticking never opens the panel.
-            compare(island.open, false)
-            todos.nextOpen = ({})
-            island.refreshGlance()
-            compare(island.glance.kind, "clock")
         }
 
         function test_join_button_opens_link() {
@@ -430,6 +369,7 @@ Item {
 
         function test_history_chip_shows_count() {
             const { island } = make(null)
+            island.compactLayout = "classic"
             island.newNotifications = 3
             const chip = findChild(island, "historyChip")
             tryCompare(chip, "visible", true)
@@ -451,25 +391,65 @@ Item {
             compare(findChild(island, "homePanel").tab, "notifications")
         }
 
-        function test_battery_ring_tooltip() {
+        function test_three_compact_layouts() {
             const { island } = make(null)
+            island.character = { enabled: true, style: "eyes", eyeSize: 11, spacing: 6, color: "#ffffff", speed: 100 }
+            island.weather = { code: 0, temperature: 18 }
             island.battery = 82
-            island.charging = true
-            island.batteryState = "Charging"
-            island.batteryMinutes = 80
+            island.newNotifications = 2
             island.refreshGlance()
-            const ring = findChild(island, "batteryRing")
-            tryCompare(ring, "visible", true)
-            tryCompare(island, "width", island.size.w)
-            waitForRendering(island)
-            compare(ring.tip, "82% · Charging · 1 h 20 min until full")
-            mouseMove(ring, ring.width / 2, ring.height / 2)
-            tryCompare(ring, "tipShown", true)
-            // Hovering the ring doesn't open anything.
-            compare(island.open, false)
-            island.batteryState = "Discharging"
-            island.batteryMinutes = 125
-            compare(ring.tip, "82% · 2 h 5 min left")
+            const eyes = findChild(island, "characterEyes")
+            const weather = findChild(island, "compactWeatherSummary")
+            const clock = findChild(island, "glanceTime")
+            const badge = findChild(island, "historyChip")
+            compare(island.compactLayout, "centered")
+            verify(clock.visible && weather.visible && badge.visible)
+            compare(eyes.x + eyes.width / 2, island.width / 2)
+            verify(weather.mapToItem(island, 0, 0).x > eyes.x)
+            verify(badge.small)
+            verify(!findChild(island, "batteryRing"))
+
+            island.compactLayout = "classic"
+            verify(weather.mapToItem(island, 0, 0).x < eyes.x)
+            verify(!badge.small)
+            verify(findChild(island, "historyChipText").visible)
+            island.compactLayout = "minimal"
+            verify(clock.visible && eyes.visible && badge.small)
+            verify(!weather.visible)
+            island.player = stage.fakePlayer({})
+            tryCompare(island, "musicSummary", true)
+            verify(clock.visible && !weather.visible && badge.small)
+            island.compactLayout = "centered"
+            verify(weather.visible && badge.small)
+            compare(eyes.x + eyes.width / 2, island.width / 2)
+        }
+
+        function test_effects_follow_the_animated_edge() {
+            const { island } = make({})
+            island.audioLevel = .49
+            island.weather = { code: 61, temperature: 8 }
+            island.weatherEffects = { effects: true, rainEffect: true, snowEffect: true }
+            const effect = findChild(island, "pillWeather")
+            const musicEdge = findChild(effect, "musicEdge")
+            verify(effect.musicActive)
+            tryVerify(() => musicEdge.visible)
+            verify(effect.barCount >= 40 && effect.barCount <= 60)
+            compare(musicEdge.y, island.height - .6)
+            const drop = findChild(effect, "edgeParticle-0")
+            verify(drop.source.toString().endsWith("raindrop.svg"))
+            island.pill = true
+            island.barHeight = 42
+            tryCompare(island, "height", 42)
+            tryCompare(island, "pillAmount", 1)
+            compare(musicEdge.y, island.height - .6)
+            island.weather = { code: 71, temperature: -2 }
+            tryVerify(() => findChild(effect, "edgeParticle-0").source.toString().endsWith("snowflake.svg"))
+            const snow = findChild(effect, "edgeParticle-0")
+            verify(snow.width >= 3 && snow.width <= 7)
+            island.player = null
+            verify(!effect.musicActive)
+            verify(!musicEdge.visible)
+            compare(island.inputRect.height, island.height)
         }
 
         function test_history_chip_hidden_outside_glances() {
@@ -501,19 +481,6 @@ Item {
             const chipX = chip.mapToItem(island, 0, 0).x
             const rowEnd = row.mapToItem(island, row.width, 0).x
             verify(chipX >= rowEnd, chipX + " >= " + rowEnd)
-        }
-
-        function test_history_chip_beside_battery_ring() {
-            const { island } = make(null)
-            island.battery = 60
-            island.now = () => new Date(2026, 9, 23, 16, 35)
-            island.refreshGlance()
-            island.newNotifications = 3
-            const ring = findChild(island, "batteryRing")
-            const chip = findChild(island, "historyChip")
-            tryCompare(chip, "visible", true)
-            verify(ring.visible)
-            verify(chip.mapToItem(island, chip.width, 0).x <= ring.mapToItem(island, 0, 0).x)
         }
 
         function test_timer_only_is_compact() {
@@ -836,17 +803,21 @@ Item {
 
         function test_typing_in_a_tab_keeps_its_keys() {
             const { island } = make({})
-            island.todos = createTemporaryObject(todoStoreFake, stage)
+            island.notes = {
+                notes: [{ id: "n1", title: "Test note" }],
+                read: () => "",
+                write: () => {}
+            }
             island.toggleFromKeyboard()
             tryCompare(island, "mode", "open")
             const panel = findChild(island, "homePanel")
-            panel.tab = "todo"
-            const input = findChild(island, "todoInput")
+            panel.pickTool("notes")
+            const input = findChild(island, "noteEditor")
             verify(input)
             input.forceActiveFocus()
             keyClick(Qt.Key_2)
             keyClick(Qt.Key_Space)
-            compare(panel.tab, "todo")
+            compare(panel.tab, "notes")
             compare(input.text, "2 ")
             compare(stage.calls.playPause, 0)
         }
@@ -1004,7 +975,7 @@ Item {
             compare(island.wantsLevel, true)
             mouseMove(island, 10, 10)
             tryCompare(island, "mode", "peek")
-            compare(island.wantsLevel, false)
+            tryCompare(island, "wantsLevel", false)
         }
 
         function test_light_theme_reaches_everything() {
@@ -1269,11 +1240,16 @@ Item {
             island.open = true
             tryCompare(island, "height", island.size.h)
             mouseMove(island, island.width - 30, island.height - 30)
-            const card = findChild(island, "homePanel")
-            // The temperature text sits in the card.
+            const panel = findChild(island, "homePanel")
             const deg = findChild(island, "weatherCard")
             verify(deg)
             mouseClick(deg, 20, 20)
+            compare(panel.tab, "weather")
+            compare(opened, "")
+            const forecast = findChild(island, "weatherFullForecast")
+            tryVerify(() => forecast && forecast.visible)
+            tryCompare(island, "height", island.size.h)
+            mouseClick(forecast)
             compare(opened, "https://weather.com/weather/tenday/l/22.06,78.94")
             compare(island.open, false)
         }
@@ -1410,22 +1386,6 @@ Item {
             mouseClick(findChild(island, "tab-music"))
             tryCompare(findChild(island, "tabLabel-music"), "opacity", 1)
             tryCompare(findChild(island, "tabLabel-home"), "opacity", 0)
-        }
-
-        function test_quick_link_opens() {
-            const { island } = make()
-            island.links = [{ name: "Reports", url: "https://example.com" }]
-            let opened = ""
-            island.linkRequested.connect(url => opened = url)
-            mouseMove(island, 10, 10)
-            mouseClick(island, 10, 10)
-            tryCompare(island, "open", true)
-            tryCompare(island, "height", island.size.h)
-            mouseClick(findChild(island, "tab-more"))
-            mouseClick(findChild(island, "menu-links"))
-            mouseClick(findChild(island, "link-0"))
-            compare(opened, "https://example.com")
-            compare(island.open, false)
         }
 
         function test_color_tab_picks_and_copies() {

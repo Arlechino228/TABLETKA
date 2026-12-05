@@ -33,7 +33,7 @@ ColumnLayout {
         return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(rest) : qsTr("%1 min").arg(rest)
     }
 
-    component PowerButton: QQC.Button {
+    component PowerButton: PillButton {
         id: button
         implicitHeight: 34
         hoverEnabled: true
@@ -41,14 +41,7 @@ ColumnLayout {
         icon.height: 16
         icon.color: palette.windowText
         font.pixelSize: 12
-        opacity: enabled ? 1 : 0.4
-        background: Rectangle {
-            radius: 10
-            color: button.down || button.checked ? palette.button
-                                                  : button.hovered ? palette.alternateBase : palette.base
-            border.width: button.activeFocus ? 1 : 0
-            border.color: palette.windowText
-        }
+
     }
 
     Text {

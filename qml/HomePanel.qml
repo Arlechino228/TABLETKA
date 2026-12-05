@@ -42,6 +42,7 @@ Item {
     }
     property var timer: null
     property var weather: null
+    property real availablePanelHeight: height
     property bool reducedMotion: false
     property var wifiBackend: null
     signal cityPicked(var place)
@@ -50,6 +51,8 @@ Item {
     // Esc closes the panel. A focused search box handles its own Esc first.
     signal closeRequested()
     focus: true
+    readonly property bool pointerHeld: panelPress.active
+    PointHandler { id: panelPress; acceptedButtons: Qt.LeftButton }
     Keys.onEscapePressed: {
         if (hardwareActive)
             hardwareActive = false
@@ -132,14 +135,11 @@ Item {
     property var sound: null
     property var clipboard: null
     property var notes: null
-    // TodoStore for the To-Do tab.
-    property var todos: null
     property var updatePackages: []
     property var btDevices: []
     signal upgradeRequested()
     property var shelf: []
     property bool showJoin: true
-    property var links: []
     property var colors: []
     // NotificationHistory; its tab is shown only while saving is on.
     property var history: null
@@ -173,7 +173,6 @@ Item {
         { key: "clipboard", label: "Clipboard", icon: "edit-paste-symbolic" },
         { key: "notes", label: "Notes", icon: "document-edit-symbolic" },
         { key: "shelf", label: "Shelf", icon: "folder-download-symbolic" },
-        { key: "links", label: "Quick links", icon: "link-symbolic" },
         { key: "color", label: "Colour picker", icon: "color-picker-symbolic" }
     ]
     readonly property var extra: tools.find(t => t.key === extraTool) || tools[0]
@@ -184,25 +183,24 @@ Item {
         { key: "timer", label: "Timer", icon: "chronometer" },
         ...(history && history.settings.save ? [{ key: "notifications", label: "Notifications", icon: "notifications" }] : []),
         { divider: true },
-        { key: "todo", label: "To-Do", icon: "view-list-symbolic" },
         { key: extra.key, label: extra.label, icon: extra.icon, name: "extra" },
         { key: "weather", label: "Weather", icon: "weather-few-clouds" },
         { key: "more", label: "More", icon: "overflow-menu" }
     ]
     // The tabs the keyboard steps through, in order (the ⋯ menu isn't one).
     readonly property var tabKeys: tabList.filter(t => !t.divider && t.key !== "more").map(t => t.key)
-    readonly property bool wantsKeyboard: powerActive || hardwareActive || tab === "wifi" || tab === "weather" || tab === "clipboard" || tab === "notes" || tab === "todo"
+    readonly property bool wantsKeyboard: powerActive || hardwareActive || tab === "wifi" || tab === "weather" || tab === "clipboard" || tab === "notes"
     // Home is shorter than the other tabs; the island shrinks to it. 0 means use the full height.
     readonly property real fitHeight: hardwareActive && hardwareSlot.item ? tabContent.y + hardwareSlot.item.implicitHeight
                                                  : powerActive && powerSlot.item ? tabContent.y + powerSlot.item.implicitHeight
                                                  : tab === "wifi" && wifiSlot.item ? tabContent.y + wifiSlot.item.implicitHeight
                                                  : tab === "weather" && weatherSlot.item ? tabContent.y + weatherSlot.item.implicitHeight
                                                  : tab === "home" ? tabContent.y + homeTab.implicitHeight : 0
+    readonly property bool hardwareInteracting: hardwareActive && !!hardwareSlot.item?.interacting
     readonly property bool systemInteracting: powerActive && !!powerSlot.item?.interacting
-    readonly property bool typing: (!hardwareActive && !powerActive && (!!wifiSlot.item?.interacting || !!weatherSlot.item?.interacting)) || (hardwareActive && hardwareSlot.item && hardwareSlot.item.interacting) || !hardwareActive && !powerActive && ((clipboardTab.item && clipboardTab.item.typing) || (notesTab.item && notesTab.item.typing)
-                                   || (todoTab.item && todoTab.item.typing) || false)
+    readonly property bool typing: (!hardwareActive && !powerActive && (!!wifiSlot.item?.interacting || !!weatherSlot.item?.interacting)) || (hardwareActive && hardwareSlot.item && hardwareSlot.item.interacting) || !hardwareActive && !powerActive && ((clipboardTab.item && clipboardTab.item.typing) || (notesTab.item && notesTab.item.typing) || false)
 
-    // "Deleted · Undo" for a few seconds after removing a note, clipboard item or task.
+    // "Deleted · Undo" for a few seconds after removing a note, clipboard item.
     // undo() puts it back; expire(), if given, runs once undo is no longer offered.
     property var pendingUndo: null
     function offerUndo(text, undo, expire) {
@@ -307,18 +305,39 @@ Item {
                     // One animated value drives the name, spacing, padding and background together,
                     // so the pill never lags behind the name sliding out.
                     property real grow: selected ? 1 : 0
-                    Behavior on grow { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                    Behavior on grow {
+                        enabled: !panel.reducedMotion
+                        NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
+                    }
                     readonly property bool lit: modelData.key === "more" && panel.menuOpen
                     objectName: modelData.divider ? "" : "tab-" + (modelData.name || modelData.key)
                     // Icons only; the open tab slides out to show its name.
-                    width: modelData.divider ? 1 : tabRow.width + 18 + 8 * grow
+                    width: modelData.divider ? 1 : tabRow.width + 13 + 7 * grow
                     height: modelData.divider ? 16 : 30
                     anchors.verticalCenter: parent.verticalCenter
                     radius: modelData.divider ? 0 : 15
-                    color: modelData.divider ? palette.button
-                         : lit ? palette.button
-                         : tabArea.containsMouse && !selected ? palette.alternateBase
-                         : Qt.rgba(palette.button.r, palette.button.g, palette.button.b, grow)
+                    color: modelData.divider ? palette.button : "transparent"
+
+                    PillButton {
+                        id: tabArea
+                        anchors.fill: parent
+                        visible: !modelData.divider
+                        quiet: true
+                        checked: selected || lit
+                        reducedMotion: panel.reducedMotion
+                        Accessible.name: modelData.label || ""
+                        onClicked: {
+                            if (modelData.key === "more") {
+                                panel.menuOpen = !panel.menuOpen
+                            } else {
+                                panel.selectTab(modelData.key)
+                                panel.menuOpen = false
+                            }
+                        }
+                        QQC.ToolTip.visible: hovered && !selected && !lit
+                        QQC.ToolTip.text: modelData.label || ""
+                        QQC.ToolTip.delay: 400
+                    }
 
                     Row {
                         id: tabRow
@@ -330,7 +349,7 @@ Item {
                             width: 15
                             height: 15
                             source: modelData.icon || ""
-                            color: selected || tabArea.containsMouse || (modelData.key === "more" && panel.menuOpen) ? palette.windowText : palette.placeholderText
+                            color: selected || tabArea.hovered || (modelData.key === "more" && panel.menuOpen) ? palette.windowText : palette.placeholderText
                             isMask: true
                         }
                         Text {
@@ -364,23 +383,7 @@ Item {
                             }
                         }
                     }
-                    MouseArea {
-                        id: tabArea
-                        anchors.fill: parent
-                        enabled: !modelData.divider
-                        hoverEnabled: true
-                        onClicked: {
-                            if (modelData.key === "more") {
-                                panel.menuOpen = !panel.menuOpen
-                            } else {
-                                panel.selectTab(modelData.key)
-                                panel.menuOpen = false
-                            }
-                        }
-                    }
-                    QQC.ToolTip.visible: tabArea.containsMouse && !selected && !modelData.divider && !(modelData.key === "more" && panel.menuOpen)
-                    QQC.ToolTip.text: modelData.label || ""
-                    QQC.ToolTip.delay: 400
+
                 }
             }
         }
@@ -420,29 +423,20 @@ Item {
         when: quickSlot.item !== null
     }
 
-    Rectangle {
+    PillButton {
         id: settingsButton
         objectName: "settingsButton"
         anchors.right: parent.right
         anchors.verticalCenter: tabs.verticalCenter
         width: 30
         height: 30
-        radius: 15
-        color: settingsArea.containsMouse ? palette.button : palette.base
-        Kirigami.Icon {
-            anchors.centerIn: parent
-            width: 15
-            height: 15
-            source: "configure"
-            color: palette.windowText
-            isMask: true
-        }
-        MouseArea {
-            id: settingsArea
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: panel.settingsRequested()
-        }
+        padding: 0
+        icon.name: "configure"
+        icon.width: 15
+        icon.height: 15
+        Accessible.name: qsTr("App Settings")
+        reducedMotion: panel.reducedMotion
+        onClicked: panel.settingsRequested()
     }
 
     Item {
@@ -576,16 +570,6 @@ Item {
             }
         }
         Loader {
-            objectName: "linksTab"
-            anchors.fill: parent
-            active: panel.tab === "links"
-            sourceComponent: QuickLinksTab {
-                links: panel.links
-                onOpenRequested: url => panel.linkRequested(url)
-                onSettingsRequested: panel.settingsRequested()
-            }
-        }
-        Loader {
             objectName: "colorTab"
             anchors.fill: parent
             active: panel.tab === "color"
@@ -649,23 +633,6 @@ Item {
             }
         }
         Loader {
-            id: todoTab
-            objectName: "todoTab"
-            anchors.fill: parent
-            active: panel.tab === "todo" && panel.todos !== null
-            sourceComponent: TodoList {
-                items: panel.todos.items
-                addItem: text => panel.todos.add(text)
-                setDone: (id, done) => panel.todos.setDone(id, done)
-                removeItem: id => {
-                    const removed = panel.todos.remove(id)
-                    if (removed.item)
-                        panel.offerUndo("Task deleted", () => panel.todos.restore(removed))
-                }
-                clearDone: () => panel.todos.clearDone()
-            }
-        }
-        Loader {
             id: wifiSlot
             objectName: "wifiSlot"
             anchors.top: parent.top
@@ -719,7 +686,12 @@ Item {
         visible: opacity > 0
         opacity: panel.hardwareActive ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
-        sourceComponent: HardwarePanel { backend: panel.hardwareBackend; linuxPower: panel.powerBackend }
+        sourceComponent: HardwarePanel {
+            backend: panel.hardwareBackend
+            linuxPower: panel.powerBackend
+            reducedMotion: panel.reducedMotion
+            availableHeight: Math.max(0, panel.availablePanelHeight - tabContent.y)
+        }
     }
 
     Loader {

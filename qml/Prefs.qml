@@ -8,7 +8,7 @@ QtObject {
     required property string location
 
     readonly property var defaults: ({
-        style: { look: "notch", accent: "#0a84ff", coverTint: true, liveBars: true, theme: "dark", translucent: false, color: "", opacity: -1 },
+        style: { look: "notch", compactLayout: "centered", accent: "#0a84ff", coverTint: true, liveBars: true, theme: "dark", translucent: false, color: "", opacity: -1 },
         shape: { height: 32, idleWidth: 180, compactWidth: 260, radius: 12, ears: 8 },
         behaviour: { cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: true, collapseDelay: 350, keepWhileInteracting: true, coverLookup: true, lyrics: true, pillLyrics: true, lyricSourcesOff: [] },
         character: { enabled: true, style: "eyes", intensity: 100, charging: true, compactMotion: true, reducedMotion: false, eyeSize: 11, spacing: 6, color: "#ffffff", sensitivity: 65, music: true, weather: true, notifications: true, sleep: true, speed: 100 },
@@ -16,7 +16,7 @@ QtObject {
         quickButtons: { hidden: [] },
         panel: { time: true, date: true },
         show: { levels: true, notifications: true, privacy: true, devices: true, meetings: true, power: true, jobs: true },
-        idle: { mode: "glances", events: true, battery: true, time: true, weather: true, updates: false, todo: true, animateOnHoverOnly: true },
+        idle: { mode: "glances", events: true, battery: true, time: true, weather: true, updates: false, animateOnHoverOnly: true },
         history: { save: true, days: 7, system: true, apps: true, others: true, off: [] },
         fullScreen: { levels: true, jobs: true, privacy: true, devices: true, power: true, allNotifications: false, urgent: [] }
     })
@@ -26,6 +26,7 @@ QtObject {
         location: prefs.location
         category: "style"
         property string look: prefs.defaults.style.look
+        property string compactLayout: prefs.defaults.style.compactLayout
         property string accent: prefs.defaults.style.accent
         // Music controls take the cover's main colour.
         property bool coverTint: prefs.defaults.style.coverTint
@@ -132,7 +133,6 @@ QtObject {
         property bool time: prefs.defaults.idle.time
         property bool weather: prefs.defaults.idle.weather
         property bool updates: prefs.defaults.idle.updates
-        property bool todo: prefs.defaults.idle.todo
         property bool animateOnHoverOnly: prefs.defaults.idle.animateOnHoverOnly
         property string animation: ""
     }
@@ -181,7 +181,6 @@ QtObject {
     property Settings tools: Settings {
         location: prefs.location
         category: "tools"
-        property string links: "[]"
         property var colors: []
     }
 

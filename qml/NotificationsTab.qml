@@ -39,27 +39,14 @@ Item {
                 font.pixelSize: 12
             }
         }
-        Rectangle {
+        PillButton {
             objectName: "notifClear"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            width: clearText.implicitWidth + 12
-            height: 24
-            radius: 6
-            color: clearArea.containsMouse ? palette.base : "transparent"
-            Text {
-                id: clearText
-                anchors.centerIn: parent
-                text: "Clear all"
-                color: clearArea.containsMouse ? palette.windowText : palette.placeholderText
-                font.pixelSize: 12
-            }
-            MouseArea {
-                id: clearArea
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: tab.clearRequested()
-            }
+            height: 26
+            quiet: true
+            text: qsTr("Clear all")
+            onClicked: tab.clearRequested()
         }
     }
 

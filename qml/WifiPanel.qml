@@ -15,9 +15,16 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        QQC.Button { text: view.backLabel; onClicked: view.backRequested() }
+        PillButton {
+            width: 30; height: 30; padding: 0
+            icon.name: "go-previous-symbolic"
+            Accessible.name: view.backLabel
+            QQC.ToolTip.visible: hovered
+            QQC.ToolTip.text: view.backLabel
+            onClicked: view.backRequested()
+        }
         QQC.Label { text: qsTr("Wi-Fi networks"); font.pixelSize: 19; Layout.fillWidth: true }
-        QQC.Button { text: qsTr("Refresh"); enabled: !view.backend.busy; onClicked: view.backend.refresh(true) }
+        PillButton { text: qsTr("Refresh"); enabled: !view.backend.busy; onClicked: view.backend.refresh(true) }
     }
     QQC.Label {
         Layout.fillWidth: true
@@ -51,7 +58,7 @@ ColumnLayout {
                 }
                 QQC.Label { text: modelData.signal + "%" }
                 QQC.Label { text: modelData.security === "--" || !modelData.security ? qsTr("Open") : modelData.security }
-                QQC.Button {
+                PillButton {
                     text: modelData.active ? qsTr("Disconnect") : qsTr("Connect")
                     enabled: !view.backend.busy
                     onClicked: {
@@ -81,8 +88,8 @@ ColumnLayout {
             enabled: !view.backend.busy
             onAccepted: if (enabled && view.selected) view.connectSelected()
         }
-        QQC.Button { text: qsTr("Connect"); enabled: !view.backend.busy; onClicked: view.connectSelected() }
-        QQC.Button { text: qsTr("Cancel"); onClicked: { password.clear(); view.selected = null } }
+        PillButton { text: qsTr("Connect"); enabled: !view.backend.busy; onClicked: view.connectSelected() }
+        PillButton { text: qsTr("Cancel"); onClicked: { password.clear(); view.selected = null } }
     }
 
     function connectSelected() {

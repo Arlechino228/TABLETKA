@@ -3,34 +3,6 @@
 // Same values as PlaybackStatus.Status in org.kde.plasma.private.mpris.
 var Status = { Unknown: 0, Stopped: 1, Playing: 2, Paused: 3 }
 
-// Quick links are kept as JSON text in the config; a bad value means no links.
-function parseLinks(json) {
-    try {
-        const list = JSON.parse(json || "[]")
-        return Array.isArray(list) ? list.filter(l => l && l.url) : []
-    } catch (e) {
-        return []
-    }
-}
-
-// What the user typed into an address: a folder path, ~/path, or a site with or without https://.
-function linkUrl(input, homeUrl) {
-    const s = String(input).trim()
-    if (s.startsWith("~/"))
-        return homeUrl.replace(/\/$/, "") + s.substring(1)
-    if (s.startsWith("/"))
-        return "file://" + s
-    return /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : "https://" + s
-}
-
-// A short name for a link nobody named: the folder's name or the site without www.
-function linkName(url) {
-    if (url.startsWith("file://"))
-        return decodeURIComponent(url.replace(/\/$/, "").split("/").pop()) || "/"
-    const host = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/?#]/)[0]
-    return host.replace(/^www\./, "")
-}
-
 // Newest first, no repeats.
 function pushColor(list, hex, max) {
     return [hex].concat(list.filter(c => c !== hex)).slice(0, max || 12)
@@ -387,8 +359,6 @@ function idleGlance(o) {
     const low = lowDevice(o.devices)
     if (o.show.battery && low)
         return { kind: "deviceLow", title: low.name, detail: low.battery + "%", icon: low.icon || "bluetooth" }
-    if (o.show.todo !== false && o.todo && o.todo.text)
-        return { kind: "todo", id: o.todo.id, title: o.todo.text, detail: "" }
     const showTime = !!o.show.time
     const showWeather = !!o.show.weather && !isNaN(o.temperature)
     const showBattery = !!o.show.battery && o.battery >= 0
@@ -1064,7 +1034,7 @@ function historyGroups(items) {
     return groups
 }
 
-// The apps seen so far are kept as JSON text in the config, like quick links.
+// The apps seen so far are kept as JSON text in the config.
 function parseKnownApps(json) {
     try {
         const list = JSON.parse(json || "[]")

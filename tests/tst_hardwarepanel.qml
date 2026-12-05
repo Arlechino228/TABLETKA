@@ -41,6 +41,7 @@ Item {
                     firmware: { ppt_apu_sppt: { value: 28, min_value: 25, max_value: 35, default_value: 35 } },
                     cpuPolicy: { boost: "0", boostWritable: false }
                 })
+                function setProfile(profile) { data = Object.assign({}, data, { profile }) }
                 function setActive(active) { polling = active }
                 function setCpuSetting(key, value) { lastCpuSetting = [key, value] }
                 function setCurve(fan, profile, points, baseline) { lastCurve = [fan, profile, points, baseline] }
@@ -69,29 +70,31 @@ Item {
             verify(slot.item.implicitHeight > 0)
             verify(panel.fitHeight > slot.item.implicitHeight)
             const monitorHeight = panel.fitHeight
-            slot.item.page = 1
+            mouseClick(findChild(slot, "ctrlSection-1"))
+            compare(slot.item.page, 1)
             tryVerify(() => panel.fitHeight > monitorHeight)
             const boost = findChild(slot, "ctrlCpuBoost")
-            compare(boost.currentText, "Disabled")
+            verify(!boost.checked)
             verify(!boost.enabled)
             const writableData = Object.assign({}, panel.hardwareBackend.data, {cpuPolicy: {boost: "0", helper: true}})
             panel.hardwareBackend.data = writableData
             verify(boost.enabled)
             mouseClick(boost)
-            tryVerify(() => boost.popup.visible && slot.item.held.includes(boost))
-            boost.activated(1)
             compare(panel.hardwareBackend.lastCpuSetting, ["boost", "1"])
-            boost.popup.close()
+            verify(!boost.checked)
+            panel.hardwareBackend.data = Object.assign({}, writableData, { cpuPolicy: { boost: "1", helper: true } })
+            verify(boost.checked)
+            mouseClick(boost)
+            compare(panel.hardwareBackend.lastCpuSetting, ["boost", "0"])
             const linuxMode = findChild(slot, "ctrlLinuxMode")
             compare(linuxMode.currentText, "Balanced")
             panel.powerBackend.activeProfile = "power-saver"
             tryCompare(linuxMode, "currentText", "Power Saver")
             compare(slot.item.profile, "quiet")
-            const profile = findChild(slot, "ctrlProfile")
-            profile.popup.open()
-            tryVerify(() => slot.item.held.includes(profile))
-            profile.popup.close()
-            tryVerify(() => !slot.item.held.includes(profile))
+            mouseClick(findChild(slot, "ctrlProfile-performance"))
+            compare(slot.item.profile, "performance")
+            mouseClick(findChild(slot, "ctrlProfile-quiet"))
+            compare(slot.item.profile, "quiet")
             const limit = findChild(slot, "ppt_apu_sppt")
             const slider = findChild(limit, "ctrlTuningSlider")
             mousePress(slider, slider.width / 2, slider.height / 2)
@@ -104,7 +107,8 @@ Item {
             tryCompare(slot.item, "activeFocusItem", aura)
             panel.forceActiveFocus()
             tryCompare(slot.item, "activeFocusItem", null)
-            slot.item.page = 2
+            mouseClick(findChild(slot, "ctrlSection-2"))
+            compare(slot.item.page, 2)
             tryVerify(() => panel.fitHeight < stage.height)
             const graph = findChild(slot, "fanCurveGraph")
             tryCompare(graph, "serialized", "40c:50,80c:255")
@@ -136,6 +140,31 @@ Item {
             panel.toggleHardware()
             verify(!panel.hardwareBackend.polling)
             compare(panel.tab, "home")
+        }
+
+        function test_controls_scroll_on_short_and_narrow_screens() {
+            const panel = createTemporaryObject(fixture, stage, { width: 560, availablePanelHeight: 238 })
+            panel.toggleHardware()
+            const slot = findChild(panel, "hardwareSlot")
+            tryCompare(slot, "opacity", 1)
+            const nav = findChild(slot, "ctrlSection-1")
+            mouseClick(nav)
+            compare(slot.item.page, 1)
+            const scroll = findChild(slot, "ctrlScrollArea")
+            const aura = findChild(slot, "ctrlAuraColor")
+            tryVerify(() => scroll.contentHeight > scroll.height
+                         && scroll.contentHeight >= aura.mapToItem(scroll.contentItem, 0, aura.height).y)
+            verify(panel.fitHeight <= panel.availablePanelHeight + 1)
+            scroll.contentY = scroll.contentHeight - scroll.height
+            verify(aura.mapToItem(scroll, 0, aura.height).y <= scroll.height + 1)
+            verify(nav.mapToItem(slot, 0, 0).y < scroll.mapToItem(slot, 0, 0).y)
+            mouseClick(findChild(slot, "ctrlSection-2"))
+            tryCompare(scroll, "contentY", 0)
+            compare(slot.item.page, 2)
+            panel.width = 824
+            panel.availablePanelHeight = 700
+            mouseClick(nav)
+            tryVerify(() => scroll.contentHeight <= scroll.height + 1)
         }
 
         function test_collapse_waits_for_pending_action() {

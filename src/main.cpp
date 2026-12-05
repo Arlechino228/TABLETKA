@@ -9,7 +9,7 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     // KGlobalAccel files the shortcut under this app in System Settings → Shortcuts.
     app.setDesktopFileName(QStringLiteral("dynamic-island"));
-    app.setApplicationDisplayName(QStringLiteral("Dynamic Island"));
+    app.setApplicationDisplayName(QStringLiteral("TABLETKA"));
 
     // Closing the settings window must not quit the island.
     app.setQuitOnLastWindowClosed(false);

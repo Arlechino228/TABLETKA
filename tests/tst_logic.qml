@@ -5,17 +5,6 @@ import "../qml/logic.js" as L
 TestCase {
     name: "logic"
 
-    function test_links() {
-        compare(L.parseLinks("not json"), [])
-        compare(L.parseLinks('[{"name":"A","url":"https://a.com"},{"name":"no url"}]').length, 1)
-        compare(L.linkUrl("example.com", "file:///home/a"), "https://example.com")
-        compare(L.linkUrl("http://x.com/p", "file:///home/a"), "http://x.com/p")
-        compare(L.linkUrl("~/Documents", "file:///home/a"), "file:///home/a/Documents")
-        compare(L.linkUrl("/srv/data", "file:///home/a"), "file:///srv/data")
-        compare(L.linkName("https://www.youtube.com/watch?v=1"), "youtube.com")
-        compare(L.linkName("file:///home/a/My%20Reports/"), "My Reports")
-    }
-
     function test_colors() {
         compare(L.pushColor(["#111111", "#222222"], "#222222"), ["#222222", "#111111"])
         compare(L.pushColor(["#1", "#2", "#3"], "#4", 3), ["#4", "#1", "#2"])
@@ -227,18 +216,8 @@ TestCase {
         compare(g({ devices: buds }).title, "Noise Earbuds")
         compare(g({ devices: buds }).detail, "12%")
         compare(g({ devices: buds, battery: 12 }).kind, "batteryLow")
-        compare(g({ devices: buds, todo: { id: "t", text: "x" } }).kind, "deviceLow")
+        compare(g({ devices: buds }).kind, "deviceLow")
         compare(g({ devices: [{ name: "Mouse", battery: 40 }] }).kind, "clock")
-
-        // The next task comes after events and low battery, before the clock.
-        const task = { id: "t1", text: "Send invoice", done: false }
-        compare(g({ todo: task }).kind, "todo")
-        compare(g({ todo: task }).title, "Send invoice")
-        compare(g({ todo: task }).id, "t1")
-        compare(g({ todo: task, event: soon }).kind, "event")
-        compare(g({ todo: task, battery: 12 }).kind, "batteryLow")
-        compare(g({ todo: task, show: Object.assign({}, all, { todo: false }) }).kind, "clock")
-        compare(g({ todo: null }).kind, "clock")
 
         const clock = g({})
         compare(clock.time, "16:35")

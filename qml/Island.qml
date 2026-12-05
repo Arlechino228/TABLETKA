@@ -44,7 +44,8 @@ Item {
     readonly property real blurRadius: notch.r
     // The speakers' level (0..1) for the bars, or -1; wantsLevel says when it's needed.
     property real audioLevel: -1
-    readonly property bool wantsLevel: playing && mode === "compact" && activity === "music"
+    property bool liveEdge: true
+    readonly property bool wantsLevel: edgeMusicEnabled && effectsVisible
     // The current lyric line takes the title's place on the pill. wantsLyrics says when lyrics
     // are worth asking for; LyricsSource does the asking (and only then).
     property bool pillLyrics: true
@@ -82,24 +83,31 @@ Item {
     property var sound: null
     property var clipboard: null
     property var notes: null
-    property var todos: null
     property var lyrics: null
     // Holiday calendar (CalendarSource) for the panel's calendar and Up next.
     property var holidays: null
     property bool observances: true
-    // Ticks a task off from the idle pill.
-    signal todoDone(string id)
     // NotificationHistory for the Notifications tab, and its new count for the tab's badge.
     property var history: null
     property int newNotifications: 0
-    // The amber chip only joins the glances: an animation or an empty pill stays as it is.
-    readonly property bool showHistoryChip: mode === "idle" && idleMode === "glances" && newNotifications > 0
+    readonly property bool musicSummary: mode === "compact" && activity === "music" && hasCharacter
+                                                 && idleMode === "glances" && glance.kind === "clock" && !showsLyricLine
+    readonly property bool showHistoryChip: (mode === "idle" || musicSummary) && idleMode === "glances" && newNotifications > 0
+    readonly property bool centeredFace: (mode === "idle" || musicSummary) && idleMode === "glances"
+                                                      && (glance.kind === "clock" || glance.kind === "none")
+                                                      && compactLayout === "centered"
+    readonly property bool minimalFace: compactLayout === "minimal" && (mode === "idle" || musicSummary)
+                                         && idleMode === "glances" && (glance.kind === "clock" || glance.kind === "none")
+    readonly property real faceCenter: centeredFace ? width / 2 : width - 8 - characterWidth / 2 + 4
     readonly property real historyChipWidth: showHistoryChip ? historyChip.width + 8 : 0
     signal notificationsLeft()
     property string extraTool: "clipboard"
     // The clipboard and notes tabs need typing; the rest of the time the island never takes the keyboard.
     readonly property bool wantsKeyboard: open && panelLoader.item !== null && (panelLoader.item.wantsKeyboard || openedByKeyboard)
     property bool systemControls: true
+    property real maxExpandedHeight: Infinity
+    property real maxExpandedWidth: 860
+    property string compactLayout: "centered"
     property bool open: false
     readonly property bool hovered: hover.hovered
     // Not named `state`: Item already has a `state` property.
@@ -127,6 +135,8 @@ Item {
     property bool keepSettingsExpanded: false
     property bool settingsInteraction: false
     readonly property bool interactionHeld: !!panelLoader.item?.systemInteracting
+                                            || !!panelLoader.item?.hardwareInteracting
+                                            || !!panelLoader.item?.pointerHeld
                                             || keepWhileInteracting && (settingsInteraction || !!panelLoader.item?.typing)
     readonly property bool hardwareOperationPending: !!(panelLoader.item && panelLoader.item.hardwareActive && island.hardwareBackend?.busy)
     readonly property string characterStyle: character?.style || "eyes"
@@ -140,7 +150,17 @@ Item {
     readonly property bool characterShown: hasCharacter && visible && !tucked && !hiddenByUser
         && (mode === "idle" || mode === "compact" || mode === "alert")
     readonly property bool tracksCursor: characterMotion && character.sensitivity > 0
-    readonly property bool characterWantsLevel: characterMotion && characterStyle === "eyes" && playing && character.music
+    readonly property bool characterWantsLevel: characterMotion && playing && character.music
+    property real musicMotion: characterWantsLevel && sound ? Math.max(0, Math.min(1, sound.outputLevel ?? 0)) : 0
+    Behavior on musicMotion {
+        enabled: island.characterWantsLevel
+        NumberAnimation { duration: 85; easing.type: Easing.OutQuad }
+    }
+    readonly property bool edgeMusicEnabled: playing && activity === "music" && !tucked && !userIdle
+        && !character?.reducedMotion && character?.compactMotion !== false
+    readonly property bool effectsVisible: (mode === "idle" || mode === "compact" || height < barHeight + 14)
+                                              && !tucked && !tourActive && !alert && !menuOpen
+
 
     function reactToNotification() {
         if (characterShown && character.notifications)
@@ -167,7 +187,7 @@ Item {
     property var batteryBackend: null
     // "glances", "animation" or "nothing".
     property string idleMode: "glances"
-    property var glances: ({ events: true, battery: true, time: true, weather: true, updates: false, todo: true })
+    property var glances: ({ events: true, battery: true, time: true, weather: true, updates: false })
     // Repo packages waiting for an update; -1 while unknown. updatePackages lists them.
     property int updates: -1
     property var updatePackages: []
@@ -187,8 +207,7 @@ Item {
         return L.idleGlance({
             now: now(), show: glances, event: next.length ? next[0] : null,
             battery: battery, charging: charging,
-            temperature: weather ? weather.temperature : NaN, updates: updates, devices: btDevices,
-            todo: todos && todos.nextOpen && todos.nextOpen.id ? todos.nextOpen : null
+            temperature: weather ? weather.temperature : NaN, updates: updates, devices: btDevices
         })
     }
     function refreshGlance() { glanceTick++ }
@@ -311,7 +330,6 @@ Item {
     property var cameraApps: []
     // File URLs dropped on the island, held until dragged out or removed.
     property var shelf: []
-    property var links: []
     property var colors: []
     signal colorPickRequested()
     signal copyRequested(string text)
@@ -335,10 +353,8 @@ Item {
     readonly property var sizes: ({
         idle: { w: (idleMode !== "glances" ? idleWidth
                     : glance.kind === "event" ? Math.max(idleWidth, glance.link ? 290 : 230)
-                    : glance.kind === "todo" ? Math.max(idleWidth, 250)
                     : glance.kind === "deviceLow" ? Math.max(idleWidth, 230)
-                    : glance.kind === "clock" && glance.showBattery && glance.showTime && glance.showWeather ? Math.max(idleWidth, 200) + (glance.updates > 0 ? 44 : 0)
-                    : glance.kind === "clock" && glance.updates > 0 ? idleWidth + 44
+                    : glance.kind === "clock" && glance.updates > 0 && compactLayout !== "minimal" ? idleWidth + 44
                     : idleWidth) + indicatorWidth + historyChipWidth + characterWidth, h: barHeight, r: cornerRadius },
         compact: { w: compactPillWidth + indicatorWidth + characterWidth, h: barHeight, r: cornerRadius },
         // Music is wider for its previous / play-pause / next buttons.
@@ -346,7 +362,8 @@ Item {
         // 14 + 18: panelLoader's top and bottom margins.
         tour: { w: 420, h: 116, r: 26 },
         menu: { w: 290, h: 16 + menuRows.length * 36, r: 22 },
-        open: { w: 860, h: panelLoader.item && panelLoader.item.fitHeight > 0 ? panelLoader.item.fitHeight + 14 + 18 : 420, r: 30 }
+        open: { w: Math.min(860, maxExpandedWidth), h: Math.min(maxExpandedHeight,
+            panelLoader.item && panelLoader.item.fitHeight > 0 ? panelLoader.item.fitHeight + 32 : 420), r: 30 }
     })
     // Behind a full-screen app the pill folds into a sliver at the top edge; an alert grows out of it.
     property bool coveredByFullScreen: false
@@ -369,16 +386,14 @@ Item {
     // Tucked behind a full-screen app the pill is a zero-height sliver; its contents mustn't spill out.
     clip: tucked
 
-    // Folding away uses no spring, so it never dips below the top edge. A pill growing or
-    // shrinking for a lyric line settles quietly instead.
+    // Keep both axes in step so hit targets are settled when the morph finishes.
     Behavior on width {
         NumberAnimation {
-            duration: island.character?.reducedMotion ? 0 : island.showsLyricLine ? 240 : (island.tucked ? 260 : 350)
-            easing.type: island.showsLyricLine ? Easing.OutCubic : (island.tucked ? Easing.InCubic : Easing.OutBack)
-            easing.overshoot: 1.2
+            duration: island.character?.reducedMotion ? 0 : 240
+            easing.type: island.tucked ? Easing.InCubic : Easing.OutCubic
         }
     }
-    Behavior on height { NumberAnimation { duration: island.character?.reducedMotion ? 0 : island.tucked ? 260 : 350; easing.type: island.tucked ? Easing.InCubic : Easing.OutBack; easing.overshoot: 1.2 } }
+    Behavior on height { NumberAnimation { duration: island.character?.reducedMotion ? 0 : 240; easing.type: island.tucked ? Easing.InCubic : Easing.OutCubic } }
 
     // The position timer only runs while playing, so fetch once on open.
     onModeChanged: {
@@ -404,9 +419,8 @@ Item {
         visible: island.characterShown && island.characterStyle === "eyes"
         motionEnabled: island.characterMotion
         intensity: (island.character?.intensity ?? 100) / 100
-        anchors.right: parent.right
-        anchors.rightMargin: 8
-        y: (island.height - height) / 2
+        x: island.faceCenter - width / 2
+        y: (island.height - height) / 2 + island.musicMotion * 1.8
         width: implicitWidth
         height: implicitHeight
         awake: !island.userIdle
@@ -423,13 +437,13 @@ Item {
             const strength = Math.min(1, island.character.sensitivity / 100) * (island.character.intensity ?? 100) / 100
             if (island.hovered) {
                 const point = hover.point.position
-                return Qt.point(Math.max(-4, Math.min(4, (point.x - (island.width - 8 - island.characterWidth / 2)) / 14)) * strength,
+                return Qt.point(Math.max(-4, Math.min(4, (point.x - island.faceCenter) / 14)) * strength,
                                 Math.max(-3, Math.min(3, (point.y - island.height / 2) / 5)) * strength)
             }
             if (!island.desktopCursorAvailable)
                 return Qt.point(0, 0)
             const point = island.desktopCursor
-            return Qt.point(Math.max(-4, Math.min(4, (point.x - island.x - (island.width - 8 - island.characterWidth / 2)) / 130)) * strength,
+            return Qt.point(Math.max(-4, Math.min(4, (point.x - island.x - island.faceCenter) / 130)) * strength,
                             Math.max(-3, Math.min(3, (point.y - island.y - island.height / 2) / 110)) * strength)
     }
 
@@ -447,22 +461,31 @@ Item {
         charging: island.charging && island.character?.charging !== false
         width: implicitWidth
         height: implicitHeight
-        anchors.right: parent.right
-        anchors.rightMargin: 8
-        y: (island.height - height) / 2
+        x: island.faceCenter - width / 2
+        y: (island.height - height) / 2 + island.musicMotion * 1.8
+    }
+
+    CharacterWeather {
+        z: 2
+        x: island.faceCenter - width / 2
+        y: (island.height - height) / 2 + island.musicMotion * 1.8
+        kind: weatherLayer.kind
+        visible: island.characterShown && weatherLayer.running && island.character?.weather !== false
     }
 
     PillWeather {
         id: weatherLayer
         objectName: "pillWeather"
         anchors.fill: parent
-        anchors.leftMargin: 10
-        anchors.rightMargin: 10
         z: 1
-        visible: running
-        running: !!island.weatherEffects?.effects && island.visible && (island.mode === "idle" || island.mode === "compact") && !island.tucked
+        edgeRadius: Math.min(island.width / 2, notch.r)
+        visible: running || musicActive
+        running: !!island.weatherEffects?.effects && island.visible && island.effectsVisible
                  && !island.hiddenByUser && !island.userIdle && !island.character?.reducedMotion
                  && island.character?.compactMotion !== false && kind !== ""
+        musicActive: island.liveEdge && island.edgeMusicEnabled && island.effectsVisible && island.audioLevel >= 0
+        level: island.audioLevel
+        musicTint: island.coverTinted ? island.coverTint : island.palette.brightText
         kind: {
             const code = island.weather?.code ?? -1
             if (code >= 71 && code <= 77 || code === 85 || code === 86)
@@ -481,7 +504,7 @@ Item {
     Timer {
         interval: 15000
         repeat: true
-        running: island.mode === "idle" && island.idleMode === "glances"
+        running: (island.mode === "idle" || island.musicSummary) && island.idleMode === "glances"
         onTriggered: island.refreshGlance()
     }
     Connections {
@@ -519,7 +542,7 @@ Item {
         interval: 110
         running: island.openOnHover && island.hovered && !island.hoverBlocked
                  && !island.open && !island.menuOpen && !island.alert && !island.tourActive && !island.tucked
-                 && !pillArea.pressed && !todoCheckArea.containsMouse && !joinArea.containsMouse
+                 && !pillArea.pressed && !joinArea.containsMouse
                  && !historyArea.containsMouse
         onTriggered: {
             island.openedByHover = true
@@ -670,46 +693,19 @@ Item {
     }
 
     Slide {
-        shown: island.mode === "idle" && island.idleMode !== "nothing"
+        shown: (island.mode === "idle" && island.idleMode !== "nothing") || island.musicSummary
 
         Row {
             objectName: "glanceRow"
-            visible: island.idleMode === "glances" && island.glance.kind !== "none"
+            visible: island.idleMode === "glances" && island.glance.kind !== "none" && island.glance.kind !== "clock"
             anchors.centerIn: parent
-            anchors.horizontalCenterOffset: -(island.indicatorWidth + island.historyChipWidth + island.characterWidth) / 2 - (batteryRing.visible ? 10 : 0)
+            anchors.horizontalCenterOffset: -(island.indicatorWidth + island.historyChipWidth + island.characterWidth) / 2
             spacing: 7
             readonly property string kind: island.glance.kind
             readonly property color tint: kind === "event" ? palette.accent : kind === "batteryLow" || kind === "deviceLow" ? "#ff6b6b" : palette.windowText
 
-            // The next task: tick the circle to mark it done.
-            Rectangle {
-                objectName: "glanceTodoCheck"
-                visible: parent.kind === "todo"
-                anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                height: 14
-                radius: 7
-                color: todoCheckArea.containsMouse ? palette.accent : "transparent"
-                border.color: palette.accent
-                border.width: 1.5
-                Text {
-                    anchors.centerIn: parent
-                    visible: todoCheckArea.containsMouse
-                    text: "✓"
-                    color: "#ffffff"
-                    font.pixelSize: 9
-                }
-                MouseArea {
-                    id: todoCheckArea
-                    anchors.fill: parent
-                    anchors.margins: -6
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: island.todoDone(island.glance.id)
-                }
-            }
             Kirigami.Icon {
-                visible: parent.kind !== "clock" && parent.kind !== "todo"
+                visible: parent.kind !== "clock"
                 anchors.verticalCenter: parent.verticalCenter
                 width: 14
                 height: 14
@@ -765,51 +761,65 @@ Item {
                 }
             }
 
+        }
+
+        Row {
+            id: leftSummary
+            visible: island.idleMode === "glances" && island.glance.kind === "clock"
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
             Text {
                 objectName: "glanceTime"
-                visible: parent.kind === "clock" && island.glance.showTime
+                visible: !!island.glance.showTime
                 anchors.verticalCenter: parent.verticalCenter
                 text: island.glance.time || ""
                 color: palette.windowText
-                font.pixelSize: 12
+                font.pixelSize: 13
                 font.weight: Font.DemiBold
                 font.features: { "tnum": 1 }
             }
-            Rectangle {
-                visible: parent.kind === "clock" && island.glance.showTime && island.glance.showWeather
-                anchors.verticalCenter: parent.verticalCenter
-                width: 1
-                height: 12
-                color: palette.dark
-            }
+        }
+
+        Row {
+            id: weatherSummary
+            objectName: "compactWeatherSummary"
+            visible: leftSummary.visible && !island.minimalFace
+                     && (island.glance.showWeather || island.glance.updates > 0)
+            anchors.left: island.centeredFace ? undefined : leftSummary.right
+            anchors.leftMargin: 6
+            anchors.right: island.centeredFace ? (historyChip.visible ? historyChip.left : parent.right) : undefined
+            anchors.rightMargin: historyChip.visible ? 6 : 12 + island.indicatorWidth
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 5
             Kirigami.Icon {
-                visible: parent.kind === "clock" && island.glance.showWeather
+                visible: !!island.glance.showWeather
                 anchors.verticalCenter: parent.verticalCenter
                 width: 14
                 height: 14
                 source: W.describe(island.weather ? island.weather.code : -1).icon
-                color: palette.windowText
+                color: palette.placeholderText
                 isMask: true
             }
             Text {
                 objectName: "glanceWeather"
-                visible: parent.kind === "clock" && island.glance.showWeather
+                visible: !!island.glance.showWeather
                 anchors.verticalCenter: parent.verticalCenter
                 text: island.weather ? island.weather.temperature + "°" : ""
-                color: palette.windowText
+                color: palette.placeholderText
                 font.pixelSize: 12
-                font.weight: Font.DemiBold
                 font.features: { "tnum": 1 }
             }
             Rectangle {
-                visible: parent.kind === "clock" && island.glance.updates > 0 && (island.glance.showTime || island.glance.showWeather)
+                visible: island.glance.updates > 0 && (island.glance.showTime || island.glance.showWeather)
                 anchors.verticalCenter: parent.verticalCenter
                 width: 1
                 height: 12
                 color: palette.dark
             }
             Kirigami.Icon {
-                visible: parent.kind === "clock" && island.glance.updates > 0
+                visible: island.glance.updates > 0
                 anchors.verticalCenter: parent.verticalCenter
                 width: 14
                 height: 14
@@ -819,7 +829,7 @@ Item {
                 isMask: true
             }
             Item {
-                visible: parent.kind === "clock" && island.glance.updates > 0
+                visible: island.glance.updates > 0
                 anchors.verticalCenter: parent.verticalCenter
                 width: updatesCount.implicitWidth
                 height: updatesCount.implicitHeight
@@ -847,59 +857,20 @@ Item {
             }
         }
 
-        // Battery level as a ring at the right end; green while plugged in.
-        Shape {
-            id: batteryRing
-            objectName: "batteryRing"
-            visible: island.idleMode === "glances" && island.glance.kind === "clock" && !!island.glance.showBattery
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right
-            anchors.rightMargin: 12 + island.indicatorWidth + island.characterWidth
-            width: 14
-            height: 14
-            preferredRendererType: Shape.CurveRenderer
-            readonly property string tip: L.batteryTooltip(island.battery, island.batteryState, island.batteryMinutes)
-            // Point at the ring for the battery's details.
-            HoverHandler {
-                id: batteryHover
-                margin: 6
-            }
-            readonly property bool tipShown: batteryHover.hovered
-            QQC.ToolTip.visible: tipShown
-            QQC.ToolTip.text: tip
-            QQC.ToolTip.delay: 300
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: palette.dark
-                strokeWidth: 2.2
-                PathAngleArc { centerX: 7; centerY: 7; radiusX: 5.5; radiusY: 5.5; startAngle: 0; sweepAngle: 360 }
-            }
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: island.charging ? "#30d158" : palette.windowText
-                strokeWidth: 2.2
-                capStyle: ShapePath.RoundCap
-                PathAngleArc {
-                    centerX: 7; centerY: 7; radiusX: 5.5; radiusY: 5.5
-                    startAngle: -90
-                    sweepAngle: 360 * Math.max(0, Math.min(100, island.battery)) / 100
-                    Behavior on sweepAngle { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
-                }
-            }
-        }
-
         // Same shape as the jobs chip, in amber, so new notifications never read as a download or the battery.
         Rectangle {
             id: historyChip
             objectName: "historyChip"
             visible: island.showHistoryChip
             anchors.verticalCenter: parent.verticalCenter
-            anchors.right: batteryRing.visible ? batteryRing.left : parent.right
-            anchors.rightMargin: batteryRing.visible ? 8 : 12 + island.indicatorWidth + island.characterWidth
-            width: historyRow.implicitWidth + 12
-            height: 18
-            radius: 9
-            color: historyArea.containsMouse ? "#4a3815" : "#33270f"
+            readonly property bool small: island.centeredFace || island.minimalFace
+            x: island.minimalFace ? island.faceCenter + island.characterWidth / 2 - 3
+               : parent.width - width - 12 - island.indicatorWidth - (island.centeredFace ? 0 : island.characterWidth)
+            anchors.verticalCenterOffset: island.minimalFace && island.hasCharacter ? -7 : 0
+            width: small ? 6 : historyRow.implicitWidth + 12
+            height: small ? 6 : 18
+            radius: height / 2
+            color: small ? "#ffb340" : historyArea.containsMouse ? "#4a3815" : "#33270f"
             // Opens the Notifications tab.
             MouseArea {
                 id: historyArea
@@ -915,6 +886,7 @@ Item {
             }
             Row {
                 id: historyRow
+                visible: !historyChip.small
                 anchors.centerIn: parent
                 spacing: 4
                 Kirigami.Icon {
@@ -939,7 +911,7 @@ Item {
 
         IdleArt {
             objectName: "idleArt"
-            visible: island.idleMode === "animation" && island.idleAnimation.startsWith("builtin:")
+            visible: island.mode === "idle" && island.idleMode === "animation" && island.idleAnimation.startsWith("builtin:")
             anchors.fill: parent
             anchors.leftMargin: 10
             anchors.rightMargin: 10 + island.characterWidth
@@ -949,7 +921,7 @@ Item {
 
         AnimatedImage {
             objectName: "idleAnimation"
-            visible: island.idleMode === "animation" && !island.idleAnimation.startsWith("builtin:")
+            visible: island.mode === "idle" && island.idleMode === "animation" && !island.idleAnimation.startsWith("builtin:")
             anchors.centerIn: parent
             anchors.horizontalCenterOffset: -island.characterWidth / 2
             width: island.width - 24 - island.characterWidth
@@ -1030,7 +1002,9 @@ Item {
             width: side
             height: side
             radius: Math.round(side * 0.36)
-            x: island.mode === "peek" ? 12 : 8
+            visible: !island.musicSummary || !island.minimalFace
+            x: island.mode === "peek" ? 12 : !island.musicSummary ? 8
+               : (island.centeredFace ? leftSummary.x + leftSummary.width : weatherSummary.x + weatherSummary.width) + 7
             y: (island.height - side) / 2
             source: island.player ? island.artUrl : ""
             fallbackIcon: island.player ? island.player.iconName || island.player.desktopEntry || "" : ""
@@ -1039,12 +1013,15 @@ Item {
         Bars {
             id: musicBars
             objectName: "bars"
-            visible: island.mode === "compact"
+            visible: island.mode === "compact" && (!island.musicSummary || !island.minimalFace)
             running: island.playing
             level: island.audioLevel
             color: island.coverTinted ? island.coverTint : palette.brightText
             anchors.right: parent.right
-            anchors.rightMargin: 10 + island.indicatorWidth + island.characterWidth
+            anchors.rightMargin: island.musicSummary && island.centeredFace
+                ? island.width / 2 + island.characterWidth / 2 + 2
+                : 10 + island.indicatorWidth + island.characterWidth
+                     + (island.musicSummary ? island.historyChipWidth : 0)
             anchors.verticalCenter: parent.verticalCenter
         }
 
@@ -1054,7 +1031,7 @@ Item {
         Item {
             id: compactTitle
             objectName: "compactTitle"
-            visible: island.mode === "compact"
+            visible: island.mode === "compact" && (!island.musicSummary || !island.minimalFace)
             anchors.left: art.right
             anchors.leftMargin: 8
             anchors.right: musicBars.left
@@ -1542,6 +1519,7 @@ Item {
         anchors.topMargin: 14
         sourceComponent: HomePanel {
             tab: island.requestedTab || "home"
+            availablePanelHeight: island.maxExpandedHeight - 32
             hardwareBackend: island.hardwareBackend
             powerBackend: island.powerBackend
             batteryBackend: island.batteryBackend
@@ -1554,7 +1532,6 @@ Item {
             }
             shelf: island.shelf
             onShelfChanged: island.shelf = shelf
-            links: island.links
             colors: island.colors
             onColorPickRequested: {
                 island.open = false
@@ -1563,7 +1540,6 @@ Item {
             onCopyRequested: text => island.copyRequested(text)
             clipboard: island.clipboard
             notes: island.notes
-            todos: island.todos
             updatePackages: island.updatePackages
             btDevices: island.btDevices
             onUpgradeRequested: {

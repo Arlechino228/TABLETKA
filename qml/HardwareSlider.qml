@@ -25,7 +25,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Text { text: control.label; color: palette.windowText; font.pixelSize: 12; Layout.fillWidth: true }
+        Text { text: control.label; wrapMode: Text.Wrap; color: palette.windowText; font.pixelSize: 12; Layout.fillWidth: true }
         Text {
             text: !control.supported ? "—" : control.draft + control.unit
             color: palette.windowText
@@ -37,13 +37,13 @@ ColumnLayout {
         Layout.fillWidth: true
         text: control.description
         color: palette.placeholderText
-        font.pixelSize: 10
-        elide: Text.ElideRight
+        font.pixelSize: 11
+        wrapMode: Text.Wrap
     }
     RowLayout {
         Layout.fillWidth: true
         Text { text: control.supported ? control.minimum + control.unit : ""; color: palette.placeholderText; font.pixelSize: 10 }
-        QQC.Slider {
+        PillSlider {
             id: slider
             objectName: "ctrlTuningSlider"
             Layout.fillWidth: true
@@ -57,12 +57,13 @@ ColumnLayout {
             onMoved: control.draft = Math.round(value)
         }
         Text { text: control.supported ? control.maximum + control.unit : ""; color: palette.placeholderText; font.pixelSize: 10 }
-        QQC.Button {
+        PillButton {
             text: qsTr("Apply")
+            primary: true
             enabled: slider.enabled && control.draft !== control.current
             onClicked: control.applied(control.draft)
         }
-        QQC.Button {
+        PillButton {
             visible: control.canRestore
             text: qsTr("Default")
             enabled: control.canWrite

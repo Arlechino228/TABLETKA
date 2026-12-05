@@ -11,11 +11,13 @@ Row {
     signal powerRequested()
     signal hardwareRequested()
 
-    QQC.Button {
+    PillButton {
         objectName: "qb-hardware"
         Accessible.name: qsTr("CTRL Hardware Control")
+        checked: quick.hardwareActive
         width: 30
         height: 30
+        padding: 0
         hoverEnabled: true
         icon.source: Qt.resolvedUrl("fan.svg")
         icon.width: 15
@@ -23,22 +25,22 @@ Row {
         QQC.ToolTip.visible: hovered
         QQC.ToolTip.text: Accessible.name
         onClicked: quick.hardwareRequested()
-        background: Rectangle { radius: 15; color: quick.hardwareActive ? palette.button : palette.base }
     }
 
-    QQC.Button {
+    PillButton {
         id: systemButton
         objectName: "qb-battery"
         readonly property int level: quick.battery?.battery ?? -1
         readonly property bool charging: quick.battery?.batteryState === "Charging"
+        checked: quick.powerActive
         width: badge.implicitWidth + 18
         height: 30
+        padding: 0
         hoverEnabled: true
         Accessible.name: qsTr("System and battery")
         QQC.ToolTip.visible: hovered
         QQC.ToolTip.text: Accessible.name
         onClicked: quick.powerRequested()
-        background: Rectangle { radius: 15; color: quick.powerActive ? palette.button : palette.base }
         contentItem: Item {
             Row {
                 id: badge

@@ -26,8 +26,19 @@ Item {
                 y: index * 2 + face.gaze.y * 0.35
                 width: 12
                 height: 16
-                transform: Rotation { origin.x: 6; origin.y: 16; angle: face.gaze.x * 2.8 }
-                Behavior on y { NumberAnimation { duration: 130 } }
+                transform: Rotation {
+                    origin.x: 6
+                    origin.y: 16
+                    angle: face.gaze.x * 2.8
+                    Behavior on angle {
+                        enabled: face.moving && bloom.visible
+                        SmoothedAnimation { velocity: 62 }
+                    }
+                }
+                Behavior on y {
+                    enabled: face.moving && visible
+                    SmoothedAnimation { velocity: 35 }
+                }
                 transformOrigin: Item.Bottom
                 Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 7; width: 1.5; height: 9; radius: 1; color: "#97baaa" }
                 Repeater {
@@ -79,8 +90,8 @@ Item {
             anchors.centerIn: parent
             anchors.horizontalCenterOffset: face.gaze.x * 0.65
             anchors.verticalCenterOffset: face.gaze.y * 0.45
-            Behavior on anchors.horizontalCenterOffset { SmoothedAnimation { velocity: 52 } }
-            Behavior on anchors.verticalCenterOffset { SmoothedAnimation { velocity: 52 } }
+            Behavior on anchors.horizontalCenterOffset { enabled: face.moving && robot.visible; SmoothedAnimation { velocity: 52 } }
+            Behavior on anchors.verticalCenterOffset { enabled: face.moving && robot.visible; SmoothedAnimation { velocity: 52 } }
             spacing: 5
             Repeater { model: 2; Rectangle { width: 3; height: 4; radius: 1.5; color: "#18232e" } }
             SequentialAnimation on scale {
@@ -97,11 +108,11 @@ Item {
     Rectangle {
         id: cat
         rotation: face.gaze.x * 2
-        Behavior on rotation { SpringAnimation { spring: 3; damping: 0.35 } }
+        Behavior on rotation { enabled: face.moving && cat.visible; SmoothedAnimation { velocity: 55 } }
         visible: face.style === "cat"
         anchors.centerIn: parent
         anchors.verticalCenterOffset: 2 + face.gaze.y * 0.6
-        Behavior on anchors.verticalCenterOffset { SmoothedAnimation { velocity: 35 } }
+        Behavior on anchors.verticalCenterOffset { enabled: face.moving && cat.visible; SmoothedAnimation { velocity: 35 } }
         width: 20; height: 12; radius: 5
         color: "#e6cfb2"
         Repeater {
@@ -115,9 +126,22 @@ Item {
             }
         }
         Row {
+            id: catEyes
             anchors.centerIn: parent
+            anchors.horizontalCenterOffset: face.gaze.x * .58
+            anchors.verticalCenterOffset: face.gaze.y * .32
+            Behavior on anchors.horizontalCenterOffset { enabled: face.moving && cat.visible; SmoothedAnimation { velocity: 50 } }
+            Behavior on anchors.verticalCenterOffset { enabled: face.moving && cat.visible; SmoothedAnimation { velocity: 50 } }
             spacing: 5
             Repeater { model: 2; Rectangle { width: 3; height: 2; radius: 1; color: "#3d302a" } }
+            SequentialAnimation on scale {
+                running: face.moving && cat.visible
+                loops: Animation.Infinite
+                PauseAnimation { duration: 3600 / face.speed }
+                NumberAnimation { to: .35; duration: 75 }
+                NumberAnimation { to: 1; duration: 115 }
+                onStopped: catEyes.scale = 1
+            }
         }
         SequentialAnimation on scale {
             running: face.moving && cat.visible

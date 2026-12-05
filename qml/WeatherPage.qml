@@ -58,7 +58,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        QQC.Button { text: qsTr("Home"); onClicked: page.backRequested() }
+        PillButton { text: qsTr("Home"); onClicked: page.backRequested() }
         Label {
             visible: !page.searchOpen
             text: page.weather?.city || qsTr("Weather")
@@ -74,13 +74,13 @@ ColumnLayout {
             placeholderText: qsTr("Search for a city")
             onAccepted: page.search()
         }
-        QQC.Button {
+        PillButton {
             visible: page.searchOpen
             text: qsTr("Search")
             enabled: !page.finding && !!city.text.trim()
             onClicked: page.search()
         }
-        QQC.Button {
+        PillButton {
             text: page.searchOpen ? qsTr("Close search") : qsTr("Change city")
             onClicked: {
                 page.searchOpen = !page.searchOpen
@@ -88,7 +88,8 @@ ColumnLayout {
                 else { page.places = []; page.searchMessage = "" }
             }
         }
-        QQC.Button {
+        PillButton {
+            objectName: "weatherFullForecast"
             text: qsTr("Full forecast")
             visible: !page.searchOpen && !!page.weather?.forecastUrl
             onClicked: page.forecastRequested(page.weather.forecastUrl)
@@ -105,7 +106,7 @@ ColumnLayout {
             Layout.fillWidth: true
             model: page.places.map(place => [place.name, place.admin1, place.country].filter(Boolean).join(", "))
         }
-        QQC.Button {
+        PillButton {
             visible: choices.visible
             text: qsTr("Apply city")
             enabled: choices.currentIndex >= 0

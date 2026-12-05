@@ -98,45 +98,10 @@ ColumnLayout {
         }
     }
 
-    component Action: QQC.Button {
-        id: button
-        implicitHeight: 30
-        hoverEnabled: true
-        font.pixelSize: 12
-        background: Rectangle {
-            radius: 9
-            color: button.down || button.hovered || button.checked ? palette.button : palette.alternateBase
-        }
-    }
-
-    component AudioSlider: QQC.Slider {
-        id: slider
+    component AudioSlider: PillSlider {
         from: 0
         to: 100
         stepSize: 1
-        implicitHeight: 26
-        background: Rectangle {
-            x: slider.leftPadding
-            y: slider.topPadding + (slider.availableHeight - height) / 2
-            width: slider.availableWidth
-            height: 4
-            radius: 2
-            color: palette.mid
-            Rectangle {
-                width: parent.width * slider.visualPosition
-                height: parent.height
-                radius: 2
-                color: palette.windowText
-            }
-        }
-        handle: Rectangle {
-            x: slider.leftPadding + slider.visualPosition * (slider.availableWidth - width)
-            y: slider.topPadding + (slider.availableHeight - height) / 2
-            implicitWidth: 13
-            implicitHeight: 13
-            radius: 7
-            color: palette.windowText
-        }
     }
 
     RowLayout {
@@ -174,13 +139,13 @@ ColumnLayout {
                         elide: Text.ElideRight
                         text: !panel.status.wifi ? qsTr("Off") : panel.connectedWifi?.ssid || qsTr("On")
                     }
-                    Action {
+                    PillButton {
                         id: wifiToggle
                         text: panel.status.wifi ? qsTr("Turn off") : qsTr("Turn on")
                         enabled: typeof panel.status.setWifi === "function" && !panel.wifiBackend?.busy
                         onClicked: panel.status.setWifi(!panel.status.wifi)
                     }
-                    Action {
+                    PillButton {
                         objectName: "systemAvailableNetworks"
                         text: qsTr("Networks")
                         enabled: panel.wifiBackend !== null
@@ -202,7 +167,7 @@ ColumnLayout {
                               ? panel.devices.map(device => device.name + (device.battery >= 0 ? " " + device.battery + "%" : "")).join(" · ")
                               : qsTr("On · No connected devices")
                     }
-                    Action {
+                    PillButton {
                         id: bluetoothToggle
                         text: panel.status.bluetooth ? qsTr("Turn off") : qsTr("Turn on")
                         enabled: typeof panel.status.setBluetooth === "function"
@@ -233,14 +198,14 @@ ColumnLayout {
                         onMoved: panel.output.volume = Math.round(value / 100 * panel.fullVolume)
                     }
                     QQC.Label { text: panel.output ? Math.round(panel.output.volume / panel.fullVolume * 100) + "%" : "—" }
-                    Action {
+                    PillButton {
                         id: masterMute
                         text: panel.output?.muted ? qsTr("Unmute") : qsTr("Mute")
                         enabled: panel.output !== null
                         onClicked: panel.output.muted = !panel.output.muted
                     }
                 }
-                Action {
+                PillButton {
                     objectName: "systemMixerToggle"
                     Layout.fillWidth: true
                     text: panel.mixerOpen ? qsTr("Hide Volume Mixer") : qsTr("Volume Mixer")
@@ -331,7 +296,7 @@ ColumnLayout {
                         horizontalAlignment: Text.AlignRight
                         text: Math.round(app.percent) + "%"
                     }
-                    Action {
+                    PillButton {
                         objectName: "streamMute-" + app.groupKey
                         Layout.preferredWidth: 72
                         text: app.muted ? qsTr("Unmute") : qsTr("Mute")
