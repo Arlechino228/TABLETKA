@@ -204,6 +204,33 @@ Item {
             verify(!eyes.visible)
         }
 
+        function test_alternate_character_and_effects_respect_reduced_motion() {
+            const { island } = make(null)
+            const config = { enabled: true, style: "flower", speed: 100, sensitivity: 65,
+                             eyeSize: 11, spacing: 6, color: "#ffffff", compactMotion: true }
+            island.character = config
+            island.weather = { code: 61, temperature: 20 }
+            island.weatherEffects = { effects: true, rainEffect: true, snowEffect: true }
+            const character = findChild(island, "islandCharacter")
+            const weather = findChild(island, "pillWeather")
+            verify(character.visible)
+            compare(character.style, "flower")
+            verify(character.moving)
+            island.desktopCursorAvailable = true
+            island.desktopCursor = Qt.point(950, 380)
+            for (const style of ["flower", "robot", "cat"]) {
+                island.character = Object.assign({}, config, { style: style })
+                verify(island.tracksCursor)
+                verify(character.gaze.x !== 0 || character.gaze.y !== 0)
+            }
+            compare(weather.kind, "rain")
+            verify(weather.running)
+            island.character = Object.assign({}, config, { style: "robot", reducedMotion: true })
+            compare(character.style, "robot")
+            verify(!character.moving)
+            verify(!weather.running)
+        }
+
         function test_settings_button() {
             const { island } = make()
             let asked = 0

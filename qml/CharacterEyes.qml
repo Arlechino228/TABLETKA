@@ -4,6 +4,8 @@ Item {
     id: face
 
     required property var settings
+    property bool motionEnabled: true
+    property real intensity: 1
     property bool awake: true
     property bool curious: false
     property bool charging: false
@@ -16,15 +18,15 @@ Item {
     readonly property real eyeSize: Math.max(6, Math.min(16, settings.eyeSize))
     readonly property real gap: Math.max(3, Math.min(14, settings.spacing))
     readonly property real speed: Math.max(0.5, Math.min(2, settings.speed / 100))
-    readonly property bool sleeping: !awake && settings.sleep
-    readonly property real beat: visible && awake && settings.music
-                                 ? Math.round(Math.max(0, Math.min(1, level)) * 8) / 8 : 0
-    readonly property bool snowy: settings.weather && ((weatherCode >= 71 && weatherCode <= 77)
+    readonly property bool sleeping: !awake && !!settings.sleep
+    readonly property real beat: visible && awake && motionEnabled && settings.music
+                                 ? Math.round(Math.max(0, Math.min(1, level)) * 8) / 8 * intensity : 0
+    readonly property bool snowy: !!settings.weather && ((weatherCode >= 71 && weatherCode <= 77)
                                                         || weatherCode === 85 || weatherCode === 86)
-    readonly property bool wet: settings.weather && ((weatherCode >= 51 && weatherCode <= 67)
+    readonly property bool wet: !!settings.weather && ((weatherCode >= 51 && weatherCode <= 67)
                                                      || (weatherCode >= 80 && weatherCode <= 82))
-    readonly property bool storm: settings.weather && weatherCode >= 95 && weatherCode <= 99
-    readonly property bool foggy: settings.weather && (weatherCode === 45 || weatherCode === 48)
+    readonly property bool storm: !!settings.weather && weatherCode >= 95 && weatherCode <= 99
+    readonly property bool foggy: !!settings.weather && (weatherCode === 45 || weatherCode === 48)
     readonly property string expression: reaction || (sleeping ? "sleepy"
         : curious || snowy || storm ? "curious" : charging ? "happy" : "neutral")
 
@@ -47,7 +49,7 @@ Item {
         blinkDelay.restart()
     }
 
-    readonly property bool canBlink: visible && awake
+    readonly property bool canBlink: visible && awake && motionEnabled
     onCanBlinkChanged: {
         if (canBlink) {
             scheduleBlink()
@@ -79,11 +81,11 @@ Item {
         anchors.horizontalCenterOffset: face.awake ? face.gaze.x : 0
         anchors.verticalCenterOffset: (face.awake ? face.gaze.y : 0) - 2 * face.beat
         Behavior on anchors.horizontalCenterOffset {
-            enabled: face.visible
+            enabled: face.visible && face.motionEnabled
             SmoothedAnimation { velocity: 56 * face.speed }
         }
         Behavior on anchors.verticalCenterOffset {
-            enabled: face.visible
+            enabled: face.visible && face.motionEnabled
             SmoothedAnimation { velocity: 48 * face.speed }
         }
 
@@ -110,22 +112,22 @@ Item {
                 antialiasing: true
 
                 Behavior on width {
-                    enabled: face.visible
+                    enabled: face.visible && face.motionEnabled
                     NumberAnimation { duration: Math.round(160 / face.speed); easing.type: Easing.OutCubic }
                 }
                 Behavior on height {
-                    enabled: face.visible
+                    enabled: face.visible && face.motionEnabled
                     NumberAnimation {
                         duration: Math.round((face.blinking ? 65 : face.sleeping ? 500 : 170) / face.speed)
                         easing.type: Easing.OutCubic
                     }
                 }
                 Behavior on anchors.verticalCenterOffset {
-                    enabled: face.visible
+                    enabled: face.visible && face.motionEnabled
                     NumberAnimation { duration: Math.round(170 / face.speed); easing.type: Easing.OutCubic }
                 }
                 Behavior on rotation {
-                    enabled: face.visible
+                    enabled: face.visible && face.motionEnabled
                     NumberAnimation { duration: Math.round(190 / face.speed); easing.type: Easing.OutCubic }
                 }
             }

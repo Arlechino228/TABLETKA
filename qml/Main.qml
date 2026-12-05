@@ -135,7 +135,10 @@ Window {
     // Clicking into another app closes the panel; the pointer may never have touched it.
     Connections {
         target: fullScreen
-        function onSwitched() { island.open = false }
+        function onSwitched() {
+            if (!island.interactionHeld && !island.hardwareOperationPending)
+                island.open = false
+        }
     }
     PanelShortcut {
         onActivated: island.toggleFromKeyboard()
@@ -356,6 +359,12 @@ Window {
         coverTint: coverColor.valid ? coverColor.color : "transparent"
         timer: timerModel
         weather: weatherSource
+        wifiBackend: WifiNetworks
+        onCityPicked: place => {
+            prefs.weather.latitude = place.latitude
+            prefs.weather.longitude = place.longitude
+            prefs.weather.city = place.name
+        }
         calendar: calendarSource
         sound: soundSource
         micApps: prefs.show.privacy ? soundSource.recorders : []
@@ -398,17 +407,24 @@ Window {
         swipeHold: prefs.behaviour.swipeHoldSeconds * 1000
         openOnHover: prefs.behaviour.openOnHover
         character: prefs.character
+        weatherEffects: prefs.weather
+        collapseDelay: prefs.behaviour.collapseDelay
+        keepWhileInteracting: prefs.behaviour.keepWhileInteracting
+        keepSettingsExpanded: prefs.behaviour.keepWhileInteracting
+        settingsInteraction: settingsWindow.visible
         desktopCursorAvailable: fullScreen.cursorAvailable
         // Layer shell centers the top-anchored window on its output.
         desktopCursor: Qt.point(fullScreen.cursor.x - Screen.virtualX - (Screen.width - root.width) / 2,
                                 fullScreen.cursor.y - Screen.virtualY)
-        quickHidden: L.toList(prefs.quickButtons.hidden)
         panelTime: prefs.panel.time
         panelDate: prefs.panel.date
         battery: SystemStatus.battery
         charging: SystemStatus.charging
         batteryState: SystemStatus.batteryState
         batteryMinutes: SystemStatus.batteryMinutes
+        hardwareBackend: HardwareControl
+        powerBackend: PowerActions
+        batteryBackend: SystemStatus
         idleMode: prefs.idle.mode
         glances: ({ events: prefs.idle.events, battery: prefs.idle.battery, time: prefs.idle.time, weather: prefs.idle.weather, updates: prefs.idle.updates, todo: prefs.idle.todo, meetings: prefs.show.meetings })
         updates: updatesWatcher.count

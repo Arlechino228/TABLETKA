@@ -76,6 +76,8 @@ Item {
     Behavior on coverTint { ColorAnimation { duration: 400 } }
     property var timer: null
     property var weather: null
+    property var wifiBackend: null
+    signal cityPicked(var place)
     property var calendar: null
     property var sound: null
     property var clipboard: null
@@ -119,15 +121,26 @@ Item {
     property bool openOnHover: false
     property bool openedByHover: false
     property bool hoverBlocked: false
+    property var weatherEffects: null
+    property bool keepWhileInteracting: true
+    property int collapseDelay: -1
+    property bool keepSettingsExpanded: false
+    property bool settingsInteraction: false
+    readonly property bool interactionHeld: !!panelLoader.item?.systemInteracting
+                                            || keepWhileInteracting && (settingsInteraction || !!panelLoader.item?.typing)
+    readonly property bool hardwareOperationPending: !!(panelLoader.item && panelLoader.item.hardwareActive && island.hardwareBackend?.busy)
+    readonly property string characterStyle: character?.style || "eyes"
+    readonly property bool characterMotion: characterShown && !userIdle && !character?.reducedMotion
+                                             && (open || character?.compactMotion !== false)
     property var character: null
     property point desktopCursor: Qt.point(0, 0)
     property bool desktopCursorAvailable: false
     readonly property bool hasCharacter: character !== null && character.enabled
-    readonly property real characterWidth: hasCharacter ? eyes.implicitWidth + 8 : 0
+    readonly property real characterWidth: hasCharacter ? (characterStyle === "eyes" ? eyes.implicitWidth : alternateFace.implicitWidth) + 8 : 0
     readonly property bool characterShown: hasCharacter && visible && !tucked && !hiddenByUser
         && (mode === "idle" || mode === "compact" || mode === "alert")
-    readonly property bool tracksCursor: characterShown && !userIdle && character.sensitivity > 0
-    readonly property bool characterWantsLevel: characterShown && !userIdle && playing && character.music
+    readonly property bool tracksCursor: characterMotion && character.sensitivity > 0
+    readonly property bool characterWantsLevel: characterMotion && characterStyle === "eyes" && playing && character.music
 
     function reactToNotification() {
         if (characterShown && character.notifications)
@@ -137,7 +150,6 @@ Item {
         if (characterShown)
             eyes.react(plugged ? "happy" : "surprised")
     }
-    property var quickHidden: []
     // Running jobs as JobsModel.summary gives them: { shown, count, percent }.
     property var jobs: ({ shown: [], count: 0, percent: 0 })
     // At most 4 rows when pointed at; past that, 3 rows and a "+N more" row.
@@ -150,6 +162,9 @@ Item {
     // For the battery ring's tooltip.
     property string batteryState: ""
     property int batteryMinutes: -1
+    property var hardwareBackend: null
+    property var powerBackend: null
+    property var batteryBackend: null
     // "glances", "animation" or "nothing".
     property string idleMode: "glances"
     property var glances: ({ events: true, battery: true, time: true, weather: true, updates: false, todo: true })
@@ -358,12 +373,12 @@ Item {
     // shrinking for a lyric line settles quietly instead.
     Behavior on width {
         NumberAnimation {
-            duration: island.showsLyricLine ? 240 : (island.tucked ? 260 : 350)
+            duration: island.character?.reducedMotion ? 0 : island.showsLyricLine ? 240 : (island.tucked ? 260 : 350)
             easing.type: island.showsLyricLine ? Easing.OutCubic : (island.tucked ? Easing.InCubic : Easing.OutBack)
             easing.overshoot: 1.2
         }
     }
-    Behavior on height { NumberAnimation { duration: island.tucked ? 260 : 350; easing.type: island.tucked ? Easing.InCubic : Easing.OutBack; easing.overshoot: 1.2 } }
+    Behavior on height { NumberAnimation { duration: island.character?.reducedMotion ? 0 : island.tucked ? 260 : 350; easing.type: island.tucked ? Easing.InCubic : Easing.OutBack; easing.overshoot: 1.2 } }
 
     // The position timer only runs while playing, so fetch once on open.
     onModeChanged: {
@@ -386,7 +401,9 @@ Item {
         objectName: "characterEyes"
         z: 1
         settings: island.character ?? ({ eyeSize: 11, spacing: 6, speed: 100, color: "#ffffff" })
-        visible: island.characterShown
+        visible: island.characterShown && island.characterStyle === "eyes"
+        motionEnabled: island.characterMotion
+        intensity: (island.character?.intensity ?? 100) / 100
         anchors.right: parent.right
         anchors.rightMargin: 8
         y: (island.height - height) / 2
@@ -394,23 +411,69 @@ Item {
         height: implicitHeight
         awake: !island.userIdle
         curious: island.hovered
-        charging: island.charging
+        charging: island.charging && island.character?.charging !== false
         weatherCode: visible && island.weather ? island.weather.code : -1
         level: island.characterWantsLevel && island.sound ? island.sound.outputLevel : -1
-        gaze: {
+        gaze: island.characterGaze
+    }
+
+    readonly property point characterGaze: {
             if (!island.tracksCursor)
                 return Qt.point(0, 0)
-            const strength = Math.min(1, island.character.sensitivity / 100)
+            const strength = Math.min(1, island.character.sensitivity / 100) * (island.character.intensity ?? 100) / 100
             if (island.hovered) {
                 const point = hover.point.position
-                return Qt.point(Math.max(-4, Math.min(4, (point.x - x - width / 2) / 14)) * strength,
+                return Qt.point(Math.max(-4, Math.min(4, (point.x - (island.width - 8 - island.characterWidth / 2)) / 14)) * strength,
                                 Math.max(-3, Math.min(3, (point.y - island.height / 2) / 5)) * strength)
             }
             if (!island.desktopCursorAvailable)
                 return Qt.point(0, 0)
             const point = island.desktopCursor
-            return Qt.point(Math.max(-4, Math.min(4, (point.x - island.x - x - width / 2) / 130)) * strength,
+            return Qt.point(Math.max(-4, Math.min(4, (point.x - island.x - (island.width - 8 - island.characterWidth / 2)) / 130)) * strength,
                             Math.max(-3, Math.min(3, (point.y - island.y - island.height / 2) / 110)) * strength)
+    }
+
+    IslandCharacter {
+        id: alternateFace
+        objectName: "islandCharacter"
+        z: 1
+        visible: island.characterShown && island.characterStyle !== "eyes"
+        style: island.characterStyle
+        gaze: island.characterGaze
+        moving: island.characterMotion && intensity > 0
+        speed: Math.max(.5, (island.character?.speed ?? 100) / 100)
+        intensity: (island.character?.intensity ?? 100) / 100
+        wet: island.character?.weather !== false && ["rain", "snow"].includes(weatherLayer.kind)
+        charging: island.charging && island.character?.charging !== false
+        width: implicitWidth
+        height: implicitHeight
+        anchors.right: parent.right
+        anchors.rightMargin: 8
+        y: (island.height - height) / 2
+    }
+
+    PillWeather {
+        id: weatherLayer
+        objectName: "pillWeather"
+        anchors.fill: parent
+        anchors.leftMargin: 10
+        anchors.rightMargin: 10
+        z: 1
+        visible: running
+        running: !!island.weatherEffects?.effects && island.visible && (island.mode === "idle" || island.mode === "compact") && !island.tucked
+                 && !island.hiddenByUser && !island.userIdle && !island.character?.reducedMotion
+                 && island.character?.compactMotion !== false && kind !== ""
+        kind: {
+            const code = island.weather?.code ?? -1
+            if (code >= 71 && code <= 77 || code === 85 || code === 86)
+                return island.weatherEffects?.snowEffect ? "snow" : ""
+            if (code >= 51 && code <= 67 || code >= 80 && code <= 82 || code >= 95 && code <= 99)
+                return island.weatherEffects?.rainEffect ? "rain" : ""
+            if (code === 0)
+                return "clear"
+            if (code >= 1 && code <= 3 || code === 45 || code === 48)
+                return "cloudy"
+            return ""
         }
     }
 
@@ -473,9 +536,10 @@ Item {
 
     Timer {
         id: closeTimer
-        interval: island.openedByHover ? 200 : 600
-        // Stays open while typing a note or a search, even with the pointer elsewhere.
-        running: island.open && !island.hovered && !(panelLoader.item && panelLoader.item.typing)
+        interval: island.collapseDelay >= 0 ? island.collapseDelay
+                  : panelLoader.item && panelLoader.item.hardwareActive ? 350 : island.openedByHover ? 200 : 600
+        // Editors and pending hardware actions keep the island open after pointer exit.
+        running: island.open && !island.hovered && !island.interactionHeld && !island.hardwareOperationPending
                  && (!island.openedByKeyboard || island.touched)
         onTriggered: island.open = false
     }
@@ -1478,6 +1542,9 @@ Item {
         anchors.topMargin: 14
         sourceComponent: HomePanel {
             tab: island.requestedTab || "home"
+            hardwareBackend: island.hardwareBackend
+            powerBackend: island.powerBackend
+            batteryBackend: island.batteryBackend
             songClock: island.songClock
             onCloseRequested: island.open = false
             showJoin: island.glances.meetings !== false
@@ -1523,14 +1590,17 @@ Item {
             accentTint: island.musicTint
             timer: island.timer
             weather: island.weather
+            reducedMotion: !!island.character?.reducedMotion
+            wifiBackend: island.wifiBackend
+            onCityPicked: place => island.cityPicked(place)
             calendar: island.calendar
             showQuickButtons: island.systemControls
-            quickHidden: island.quickHidden
             showTime: island.panelTime
             showDate: island.panelDate
             sound: island.sound
             onSettingsRequested: {
-                island.open = false
+                if (!island.keepSettingsExpanded)
+                    island.open = false
                 island.settingsRequested()
             }
         }

@@ -19,7 +19,7 @@
 namespace
 {
 const QString kSink = QStringLiteral("@DEFAULT_AUDIO_SINK@");
-const QString kBattery = QStringLiteral("/sys/class/power_supply/BAT0/");
+const QString kPowerSupplies = QStringLiteral("/sys/class/power_supply");
 // PolicyAgent inhibition type for screen dimming/locking.
 constexpr uint kChangeScreenSettings = 4;
 
@@ -199,26 +199,51 @@ void SystemStatus::readBattery()
 {
     // DYNAMIC_ISLAND_BATTERY=12 pretends the battery is at 12% and unplugged, to preview the low-battery glance.
     const QString fake = qEnvironmentVariable("DYNAMIC_ISLAND_BATTERY");
-    const auto [capacity, charging] = !fake.isEmpty() ? parseBattery(fake, QStringLiteral("Discharging"))
-                                                      : parseBattery(readFile(kBattery + QStringLiteral("capacity")), readFile(kBattery + QStringLiteral("status")));
-    // No battery (a desktop): -1 keeps it out of the pill instead of reading as 0%.
-    m_battery = fake.isEmpty() && !QFile::exists(kBattery + QStringLiteral("capacity")) ? -1 : capacity;
-    m_charging = charging;
-    if (fake.isEmpty()) {
-        // The charger's own flag flips the moment it's plugged or pulled; the battery's status lags.
-        QList<std::pair<QString, bool>> supplies;
-        const QDir dir(QStringLiteral("/sys/class/power_supply"));
-        for (const QString &name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
-            supplies.append({readFile(dir.filePath(name) + QStringLiteral("/type")).trimmed(), readFile(dir.filePath(name) + QStringLiteral("/online")).trimmed() == QLatin1String("1")});
-        m_charging = pluggedIn(supplies, readFile(kBattery + QStringLiteral("status")));
+    const QDir dir(kPowerSupplies);
+    QString battery;
+    QList<std::pair<QString, bool>> supplies;
+    for (const QString &name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString path = dir.filePath(name) + QLatin1Char('/');
+        const QString type = readFile(path + QStringLiteral("type")).trimmed();
+        if (type == QLatin1String("Battery") && readFile(path + QStringLiteral("scope")).trimmed() != QLatin1String("Device")
+            && QFile::exists(path + QStringLiteral("capacity")) && (battery.isEmpty() || name == QLatin1String("BAT0"))) {
+            battery = path;
+        }
+        if (type == QLatin1String("Mains") || type == QLatin1String("USB"))
+            supplies.append({type, readFile(path + QStringLiteral("online")).trimmed() == QLatin1String("1")});
     }
-    m_batteryState = fake.isEmpty() ? readFile(kBattery + QStringLiteral("status")).trimmed() : QStringLiteral("Discharging");
-    // Energy (µWh, µW) on most laptops; charge (µAh, µA) on some.
-    const bool energy = QFile::exists(kBattery + QStringLiteral("energy_now"));
-    auto num = [](const QString &path) { return readFile(path).trimmed().toLongLong(); };
-    m_batteryMinutes = !fake.isEmpty() ? -1
-        : energy ? minutesLeft(m_batteryState, num(kBattery + QStringLiteral("energy_now")), num(kBattery + QStringLiteral("energy_full")), num(kBattery + QStringLiteral("power_now")))
-                 : minutesLeft(m_batteryState, num(kBattery + QStringLiteral("charge_now")), num(kBattery + QStringLiteral("charge_full")), num(kBattery + QStringLiteral("current_now")));
+    const auto value = [&battery](const QString &field) { return battery.isEmpty() ? QString() : readFile(battery + field).trimmed(); };
+    const auto number = [&value](const QString &field) {
+        bool ok = false;
+        const qint64 result = value(field).toLongLong(&ok);
+        return ok ? result : qint64(-1);
+    };
+    m_batteryState = !fake.isEmpty() ? QStringLiteral("Discharging") : value(QStringLiteral("status"));
+    bool valid = false;
+    const int level = (fake.isEmpty() ? value(QStringLiteral("capacity")) : fake).toInt(&valid);
+    m_battery = valid ? qBound(0, level, 100) : -1;
+    m_charging = fake.isEmpty() && m_battery >= 0 && pluggedIn(supplies, m_batteryState);
+
+    m_batteryMinutes = -1;
+    m_batteryWatts = -1;
+    m_batteryHealth = -1;
+    if (fake.isEmpty() && m_battery >= 0) {
+        const qint64 energy = number(QStringLiteral("energy_now"));
+        const qint64 power = number(QStringLiteral("power_now"));
+        const qint64 current = number(QStringLiteral("current_now"));
+        const qint64 voltage = number(QStringLiteral("voltage_now"));
+        const qint64 fullEnergy = number(QStringLiteral("energy_full"));
+        const qint64 fullCharge = number(QStringLiteral("charge_full"));
+        if (energy >= 0 && power > 0) {
+            m_batteryMinutes = minutesLeft(m_batteryState, energy, fullEnergy, power);
+        } else if (current != -1) {
+            m_batteryMinutes = minutesLeft(m_batteryState, number(QStringLiteral("charge_now")), fullCharge, current);
+        }
+        m_batteryWatts = batteryDraw(power, current, voltage);
+        m_batteryHealth = capacityHealth(fullEnergy, number(QStringLiteral("energy_full_design")));
+        if (m_batteryHealth < 0)
+            m_batteryHealth = capacityHealth(fullCharge, number(QStringLiteral("charge_full_design")));
+    }
     Q_EMIT changed();
 }
 
@@ -235,6 +260,20 @@ int SystemStatus::minutesLeft(const QString &status, qint64 now, qint64 full, qi
         hours = double(full - now) / double(rate);
     // A reading far beyond a day is the draw settling, not a real estimate.
     return hours < 0 || hours > 48 ? -1 : int(hours * 60 + 0.5);
+}
+
+double SystemStatus::batteryDraw(qint64 power, qint64 current, qint64 voltage)
+{
+    if (power >= 0)
+        return double(power) / 1e6;
+    if (voltage > 0 && current != -1)
+        return qAbs(double(current)) * double(voltage) / 1e12;
+    return -1;
+}
+
+int SystemStatus::capacityHealth(qint64 full, qint64 design)
+{
+    return full > 0 && design > 0 ? qRound(qMin(100.0, 100.0 * double(full) / double(design))) : -1;
 }
 
 bool SystemStatus::silenced(bool ownDnd, bool trayDnd, bool inhibited, bool ignoreHolds)

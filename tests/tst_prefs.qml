@@ -21,6 +21,8 @@ TestCase {
         a.calendar.icsUrls = ["https://a.example/x.ics", "https://b.example/y.ics"]
         a.quickButtons.hidden = ["lock"]
         a.character.eyeSize = 15
+        a.character.style = "robot"
+        a.weather.effects = false
         a.character.music = false
         a.behaviour.openOnHover = false
         // Settings writes changes to the file after a short delay.
@@ -28,6 +30,8 @@ TestCase {
         const b = createTemporaryObject(prefsComp, tc)
         compare(b.shape.height, 36)
         compare(b.character.eyeSize, 15)
+        compare(b.character.style, "robot")
+        verify(!b.weather.effects)
         verify(!b.character.music)
         verify(!b.behaviour.openOnHover)
         compare(L.toList(b.calendar.icsUrls), ["https://a.example/x.ics", "https://b.example/y.ics"])

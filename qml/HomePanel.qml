@@ -42,14 +42,26 @@ Item {
     }
     property var timer: null
     property var weather: null
+    property bool reducedMotion: false
+    property var wifiBackend: null
+    signal cityPicked(var place)
     property var calendar: null
     property string tab: "home"
     // Esc closes the panel. A focused search box handles its own Esc first.
     signal closeRequested()
     focus: true
-    Keys.onEscapePressed: closeRequested()
+    Keys.onEscapePressed: {
+        if (hardwareActive)
+            hardwareActive = false
+        else if (powerActive)
+            powerActive = false
+        else
+            closeRequested()
+    }
     // 1-9 and Tab switch tabs; Space plays or pauses; arrows seek. A focused text box keeps its own keys.
     Keys.onPressed: event => {
+        if (panel.powerActive || panel.hardwareActive)
+            return
         const keys = panel.tabKeys
         const at = keys.indexOf(panel.tab)
         if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
@@ -77,7 +89,44 @@ Item {
     }
     // Off in unit tests: the buttons talk to the real system.
     property bool showQuickButtons: true
-    property var quickHidden: []
+    property var hardwareBackend: null
+    property bool hardwareActive: false
+    onHardwareActiveChanged: {
+        if (hardwareBackend)
+            hardwareBackend.setActive(hardwareActive)
+    }
+    function toggleHardware() {
+        if (!hardwareBackend)
+            return
+        menuOpen = false
+        powerActive = false
+        hardwareActive = !hardwareActive
+        if (hardwareActive)
+            forceActiveFocus()
+        else
+            focusTab()
+    }
+    property var powerBackend: null
+    property var batteryBackend: null
+    property bool powerActive: false
+    onPowerActiveChanged: {
+        if (!powerActive && powerSlot.item)
+            powerSlot.item.reset()
+    }
+    function togglePower() {
+        if (!powerBackend || !batteryBackend)
+            return
+        menuOpen = false
+        hardwareActive = false
+        powerActive = !powerActive
+        if (powerActive) {
+            forceActiveFocus()
+            batteryBackend.refreshBattery()
+            powerBackend.refresh()
+        } else {
+            focusTab()
+        }
+    }
     property bool showTime: true
     property bool showDate: true
     property var sound: null
@@ -101,11 +150,15 @@ Item {
     property string shownTab
     Component.onCompleted: shownTab = tab
     onTabChanged: {
+        hardwareActive = false
+        powerActive = false
         if (shownTab === "notifications")
             notificationsLeft()
         shownTab = tab
     }
     Component.onDestruction: {
+        if (hardwareActive && hardwareBackend)
+            hardwareBackend.setActive(false)
         if (tab === "notifications")
             notificationsLeft()
         // Closing the panel ends any undo offer; its image file (if any) can go.
@@ -129,20 +182,25 @@ Item {
         { key: "home", label: "Home", icon: "go-home" },
         { key: "music", label: "Music", icon: "media-playback-start" },
         { key: "timer", label: "Timer", icon: "chronometer" },
-        { key: "mixer", label: "Sound Mixer", icon: "view-media-equalizer" },
         ...(history && history.settings.save ? [{ key: "notifications", label: "Notifications", icon: "notifications" }] : []),
         { divider: true },
         { key: "todo", label: "To-Do", icon: "view-list-symbolic" },
         { key: extra.key, label: extra.label, icon: extra.icon, name: "extra" },
+        { key: "weather", label: "Weather", icon: "weather-few-clouds" },
         { key: "more", label: "More", icon: "overflow-menu" }
     ]
     // The tabs the keyboard steps through, in order (the ⋯ menu isn't one).
     readonly property var tabKeys: tabList.filter(t => !t.divider && t.key !== "more").map(t => t.key)
-    readonly property bool wantsKeyboard: tab === "clipboard" || tab === "notes" || tab === "todo"
+    readonly property bool wantsKeyboard: powerActive || hardwareActive || tab === "wifi" || tab === "weather" || tab === "clipboard" || tab === "notes" || tab === "todo"
     // Home is shorter than the other tabs; the island shrinks to it. 0 means use the full height.
-    readonly property real fitHeight: tab === "home" ? tabContent.y + homeTab.implicitHeight : 0
-    readonly property bool typing: (clipboardTab.item && clipboardTab.item.typing) || (notesTab.item && notesTab.item.typing)
-                                   || (todoTab.item && todoTab.item.typing) || false
+    readonly property real fitHeight: hardwareActive && hardwareSlot.item ? tabContent.y + hardwareSlot.item.implicitHeight
+                                                 : powerActive && powerSlot.item ? tabContent.y + powerSlot.item.implicitHeight
+                                                 : tab === "wifi" && wifiSlot.item ? tabContent.y + wifiSlot.item.implicitHeight
+                                                 : tab === "weather" && weatherSlot.item ? tabContent.y + weatherSlot.item.implicitHeight
+                                                 : tab === "home" ? tabContent.y + homeTab.implicitHeight : 0
+    readonly property bool systemInteracting: powerActive && !!powerSlot.item?.interacting
+    readonly property bool typing: (!hardwareActive && !powerActive && (!!wifiSlot.item?.interacting || !!weatherSlot.item?.interacting)) || (hardwareActive && hardwareSlot.item && hardwareSlot.item.interacting) || !hardwareActive && !powerActive && ((clipboardTab.item && clipboardTab.item.typing) || (notesTab.item && notesTab.item.typing)
+                                   || (todoTab.item && todoTab.item.typing) || false)
 
     // "Deleted · Undo" for a few seconds after removing a note, clipboard item or task.
     // undo() puts it back; expire(), if given, runs once undo is no longer offered.
@@ -177,6 +235,12 @@ Item {
     function focusTab() {
         if (tab === "clipboard" && clipboardTab.item)
             clipboardTab.item.focusSearch()
+    }
+
+    function selectTab(key) {
+        hardwareActive = false
+        powerActive = false
+        tab = key
     }
 
     function pickTool(key) {
@@ -309,7 +373,7 @@ Item {
                             if (modelData.key === "more") {
                                 panel.menuOpen = !panel.menuOpen
                             } else {
-                                panel.tab = modelData.key
+                                panel.selectTab(modelData.key)
                                 panel.menuOpen = false
                             }
                         }
@@ -333,19 +397,26 @@ Item {
     }
     Binding {
         target: quickSlot.item
-        property: "hidden"
-        value: panel.quickHidden
+        property: "battery"
+        value: panel.batteryBackend
         when: quickSlot.item !== null
     }
     Connections {
         target: quickSlot.item
         ignoreUnknownSignals: true
-        function onTabRequested(tab) { panel.tab = tab }
+        function onPowerRequested() { panel.togglePower() }
+        function onHardwareRequested() { panel.toggleHardware() }
     }
     Binding {
         target: quickSlot.item
-        property: "devices"
-        value: panel.btDevices
+        property: "hardwareActive"
+        value: panel.hardwareActive
+        when: quickSlot.item !== null
+    }
+    Binding {
+        target: quickSlot.item
+        property: "powerActive"
+        value: panel.powerActive
         when: quickSlot.item !== null
     }
 
@@ -382,6 +453,10 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
+        enabled: !panel.powerActive && !panel.hardwareActive
+        visible: opacity > 0
+        opacity: panel.powerActive || panel.hardwareActive ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
 
         Row {
             id: homeTab
@@ -418,7 +493,8 @@ Item {
                     objectName: "weatherCard"
                     width: parent.width
                     weather: panel.weather
-                    onForecastRequested: url => panel.linkRequested(url)
+                    detailsEnabled: true
+                    onForecastRequested: panel.selectTab("weather")
                 }
                 UpNext {
                     id: upNext
@@ -589,11 +665,86 @@ Item {
                 clearDone: () => panel.todos.clearDone()
             }
         }
+        Loader {
+            id: wifiSlot
+            objectName: "wifiSlot"
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            active: panel.tab === "wifi" && panel.wifiBackend !== null
+            sourceComponent: WifiPanel {
+                backend: panel.wifiBackend
+                onBackRequested: panel.selectTab("home")
+            }
+        }
+        Loader {
+            id: weatherSlot
+            objectName: "weatherSlot"
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            active: panel.tab === "weather"
+            onLoaded: {
+                if (!panel.reducedMotion)
+                    weatherEntrance.restart()
+                else
+                    opacity = 1
+            }
+            NumberAnimation {
+                id: weatherEntrance
+                target: weatherSlot
+                property: "opacity"
+                from: 0
+                to: 1
+                duration: 180
+                easing.type: Easing.OutCubic
+            }
+            sourceComponent: WeatherPage {
+                weather: panel.weather
+                onBackRequested: panel.selectTab("home")
+                onCityPicked: place => panel.cityPicked(place)
+                onForecastRequested: url => panel.linkRequested(url)
+            }
+        }
+    }
+
+    Loader {
+        id: hardwareSlot
+        objectName: "hardwareSlot"
+        anchors.top: tabContent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        active: panel.hardwareActive || opacity > 0
+        enabled: panel.hardwareActive
+        visible: opacity > 0
+        opacity: panel.hardwareActive ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
+        sourceComponent: HardwarePanel { backend: panel.hardwareBackend; linuxPower: panel.powerBackend }
+    }
+
+    Loader {
+        id: powerSlot
+        objectName: "powerSlot"
+        anchors.top: tabContent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        active: panel.powerActive || opacity > 0
+        enabled: panel.powerActive
+        visible: opacity > 0
+        opacity: panel.powerActive ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
+        sourceComponent: SystemPanel {
+            power: panel.powerBackend
+            status: panel.batteryBackend
+            wifiBackend: panel.wifiBackend
+            devices: panel.btDevices
+            sound: panel.sound
+        }
     }
 
     Rectangle {
         objectName: "undoBar"
-        visible: opacity > 0
+        visible: opacity > 0 && !panel.powerActive && !panel.hardwareActive
         opacity: panel.pendingUndo ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 150 } }
         z: 20

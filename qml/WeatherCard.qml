@@ -6,6 +6,7 @@ Column {
     id: card
 
     property var weather
+    property bool detailsEnabled: false
     // Clicking the card asks to open a full forecast.
     signal forecastRequested(string url)
     readonly property var info: W.describe(weather ? weather.code : -1)
@@ -40,7 +41,8 @@ Column {
                     isMask: true
                 }
                 Text {
-                    text: card.info.text
+                    text: card.info.text + (Number.isFinite(card.weather?.precipitationChance)
+                          ? " · " + card.weather.precipitationChance + "%" : "")
                     color: palette.windowText
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
@@ -91,10 +93,10 @@ Column {
     }
 
     // Handlers, not a MouseArea: a Column places its children itself.
-    readonly property bool clickable: hasData && !!weather.forecastUrl
+    readonly property bool clickable: detailsEnabled || (hasData && !!weather.forecastUrl)
     TapHandler {
         enabled: card.clickable
-        onTapped: card.forecastRequested(card.weather.forecastUrl)
+        onTapped: card.forecastRequested(card.weather?.forecastUrl || "")
     }
     HoverHandler {
         enabled: card.clickable

@@ -1,4 +1,5 @@
 #include "systemstatus.h"
+#include "wifinetworks.h"
 
 #include <QTest>
 
@@ -7,6 +8,22 @@ class TestSystemStatus : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void testWifiScanParsing()
+    {
+        const auto networks = WifiNetworks::parse(QStringLiteral(
+            R"(:wlan0:Cafe\:East:01\:23\:45\:67\:89\:ab:54:WPA2
+*:wlan0:Home\\Lab:10\:20\:30\:40\:50\:60:83:WPA3
+:wlan0::11\:22\:33\:44\:55\:66:40:--
+)"));
+        QCOMPARE(networks.size(), 2);
+        const auto active = networks.first().toMap();
+        QCOMPARE(active.value("ssid").toString(), QStringLiteral("Home\\Lab"));
+        QCOMPARE(active.value("bssid").toString(), QStringLiteral("10:20:30:40:50:60"));
+        QCOMPARE(active.value("signal").toInt(), 83);
+        QVERIFY(active.value("active").toBool());
+        QCOMPARE(networks.last().toMap().value("ssid").toString(), QStringLiteral("Cafe:East"));
+    }
+
     void testParseWpctl()
     {
         QCOMPARE(SystemStatus::parseWpctlVolume(QStringLiteral("Volume: 0.45\n")), std::make_optional(std::pair{45, false}));
@@ -59,6 +76,16 @@ private Q_SLOTS:
         QCOMPARE(SystemStatus::minutesLeft(QStringLiteral("Discharging"), 30000000, 57000000, 0), -1);
         // A trickle that would take days isn't an estimate.
         QCOMPARE(SystemStatus::minutesLeft(QStringLiteral("Discharging"), 50000000, 57000000, 100000), -1);
+    }
+
+    void testPowerReadings()
+    {
+        QCOMPARE(SystemStatus::batteryDraw(12500000, -1, -1), 12.5);
+        QCOMPARE(SystemStatus::batteryDraw(-1, -2000000, 12000000), 24.0);
+        QCOMPARE(SystemStatus::batteryDraw(-1, -1, 12000000), -1.0);
+        QCOMPARE(SystemStatus::capacityHealth(47000000, 50000000), 94);
+        QCOMPARE(SystemStatus::capacityHealth(-1, 50000000), -1);
+        QCOMPARE(SystemStatus::capacityHealth(51000000, 50000000), 100);
     }
 
     void testPluggedIn()

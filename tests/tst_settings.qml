@@ -104,7 +104,7 @@ TestCase {
         const row = findChild(win.contentItem, "searchResult" + win.results.indexOf(hit))
         verify(row)
         mouseClick(row)
-        compare(win.page, 8)
+        compare(win.page, hit.page)
         compare(win.query, "")
     }
 

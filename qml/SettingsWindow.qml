@@ -28,7 +28,6 @@ QQC.ApplicationWindow {
 
     readonly property var calendarUrls: L.toList(prefs.calendar.icsUrls)
     readonly property var disabledUrls: L.toList(prefs.calendar.disabled)
-    readonly property var hiddenButtons: L.toList(prefs.quickButtons.hidden)
     readonly property var lyricSourcesOff: L.toList(prefs.behaviour.lyricSourcesOff)
     readonly property var links: L.parseLinks(prefs.tools.links)
     readonly property var knownApps: L.parseKnownApps(prefs.history.known)
@@ -48,6 +47,7 @@ QQC.ApplicationWindow {
     }
 
     property int page: 0
+    property int citySearchId: 0
 
     // Search: matches the text of every label, switch, check box and button on the pages.
     property string query: ""
@@ -104,10 +104,10 @@ QQC.ApplicationWindow {
             { label: "When idle", icon: "preferences-desktop-screensaver" },
             { label: "Calendar", icon: "view-calendar" },
             { label: "Weather", icon: "weather-few-clouds" },
-            { label: "Quick buttons", icon: "view-grid" },
             { label: "Quick links", icon: "link" },
             { label: "General", icon: "preferences-system" },
-            { label: "Character", icon: "face-smile" }
+            { label: "Character", icon: "face-smile" },
+            { label: "Effects", icon: "preferences-desktop-effects" }
     ]
 
     RowLayout {
@@ -405,6 +405,22 @@ QQC.ApplicationWindow {
                 title: "Behaviour"
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
+                    QQC.CheckBox {
+                        text: "Automatically open the panel on hover"
+                        checked: win.prefs.behaviour.openOnHover
+                        onToggled: win.prefs.behaviour.openOnHover = checked
+                    }
+                    SliderRow {
+                        Kirigami.FormData.label: "Collapse delay:"
+                        from: 100; to: 1500; suffix: " ms"
+                        value: win.prefs.behaviour.collapseDelay
+                        onMoved: v => win.prefs.behaviour.collapseDelay = v
+                    }
+                    QQC.CheckBox {
+                        text: "Keep the island expanded while interacting"
+                        checked: win.prefs.behaviour.keepWhileInteracting
+                        onToggled: win.prefs.behaviour.keepWhileInteracting = checked
+                    }
                     SliderRow {
                         Kirigami.FormData.label: "Switch music and timer every:"
                         from: 3; to: 30; suffix: " s"
@@ -475,7 +491,7 @@ QQC.ApplicationWindow {
                         delegate: QQC.CheckBox {
                             required property var modelData
                             required property int index
-                            Kirigami.FormData.label: index === 0 ? "Show:" : ""
+                            Kirigami.FormData.label: index === 0 ? "Show alerts:" : ""
                             text: modelData.label
                             checked: win.prefs.show[modelData.key]
                             onToggled: win.prefs.show[modelData.key] = checked
@@ -626,7 +642,7 @@ QQC.ApplicationWindow {
                         delegate: QQC.RadioButton {
                             required property var modelData
                             required property int index
-                            Kirigami.FormData.label: index === 0 ? "Show:" : ""
+                            Kirigami.FormData.label: index === 0 ? "Idle mode:" : ""
                             text: modelData.label
                             QQC.ButtonGroup.group: idleGroup
                             checked: win.prefs.idle.mode === modelData.key
@@ -841,7 +857,11 @@ QQC.ApplicationWindow {
                         text: "Find automatically"
                         QQC.ButtonGroup.group: placeGroup
                         checked: win.prefs.weather.city === ""
-                        onToggled: win.prefs.weather.city = ""
+                        onToggled: if (checked) {
+                            win.citySearchId++
+                            win.prefs.weather.city = ""
+                            cityStatus.text = ""
+                        }
                     }
                     QQC.RadioButton {
                         id: manualPlace
@@ -855,7 +875,7 @@ QQC.ApplicationWindow {
                             id: cityField
                             Layout.preferredWidth: 200
                             placeholderText: "City name"
-                            onAccepted: findButton.clicked()
+                            onAccepted: if (findButton.enabled) win.findCity(text.trim())
                         }
                         QQC.Button {
                             id: findButton
@@ -882,32 +902,6 @@ QQC.ApplicationWindow {
                         QQC.ButtonGroup.group: unitGroup
                         checked: win.prefs.weather.fahrenheit
                         onToggled: win.prefs.weather.fahrenheit = true
-                    }
-                }
-            }
-            Page {
-                title: "Quick buttons"
-                Kirigami.FormLayout {
-                    Layout.fillWidth: true
-                    Repeater {
-                        model: [
-                            { key: "battery", label: "Battery" },
-                            { key: "volume", label: "Volume" },
-                            { key: "wifi", label: "Wi-Fi" },
-                            { key: "bluetooth", label: "Bluetooth" },
-                            { key: "dnd", label: "Do not disturb" },
-                            { key: "awake", label: "Keep screen awake" },
-                            { key: "screenshot", label: "Screenshot" },
-                            { key: "lock", label: "Lock screen" }
-                        ]
-                        delegate: QQC.CheckBox {
-                            required property var modelData
-                            required property int index
-                            Kirigami.FormData.label: index === 0 ? "Show:" : ""
-                            text: modelData.label
-                            checked: !win.hiddenButtons.includes(modelData.key)
-                            onToggled: win.prefs.quickButtons.hidden = win.toggled(win.hiddenButtons, modelData.key, !checked)
-                        }
                     }
                 }
             }
@@ -1022,9 +1016,22 @@ QQC.ApplicationWindow {
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
                     QQC.CheckBox {
-                        text: "Show animated eyes"
+                        text: "Show island character"
                         checked: win.prefs.character.enabled
                         onToggled: win.prefs.character.enabled = checked
+                    }
+                    QQC.ComboBox {
+                        Kirigami.FormData.label: "Character:"
+                        readonly property var styles: ["eyes", "flower", "robot", "cat"]
+                        model: ["Eyes", "Flowers", "Robot", "Cat"]
+                        currentIndex: Math.max(0, styles.indexOf(win.prefs.character.style))
+                        onActivated: index => win.prefs.character.style = styles[index]
+                    }
+                    SliderRow {
+                        Kirigami.FormData.label: "Animation intensity:"
+                        from: 0; to: 150; suffix: "%"
+                        value: win.prefs.character.intensity
+                        onMoved: v => win.prefs.character.intensity = v
                     }
                     SliderRow {
                         Kirigami.FormData.label: "Eye size:"
@@ -1065,7 +1072,8 @@ QQC.ApplicationWindow {
                     }
                     Repeater {
                         model: [
-                            { key: "music", label: "React to music" },
+                            { key: "music", label: "Eyes react to music" },
+                            { key: "charging", label: "React to charging" },
                             { key: "weather", label: "React to weather" },
                             { key: "notifications", label: "React to notifications" },
                             { key: "sleep", label: "Sleep during inactivity" }
@@ -1077,10 +1085,38 @@ QQC.ApplicationWindow {
                             onToggled: win.prefs.character[modelData.key] = checked
                         }
                     }
+                }
+            }
+            Page {
+                title: "Effects"
+                Kirigami.FormLayout {
+                    Layout.fillWidth: true
                     QQC.CheckBox {
-                        text: "Automatically open the panel on hover"
-                        checked: win.prefs.behaviour.openOnHover
-                        onToggled: win.prefs.behaviour.openOnHover = checked
+                        text: "Weather effects on the pill"
+                        checked: win.prefs.weather.effects
+                        onToggled: win.prefs.weather.effects = checked
+                    }
+                    QQC.CheckBox {
+                        text: "Rain droplets"
+                        checked: win.prefs.weather.rainEffect
+                        enabled: win.prefs.weather.effects
+                        onToggled: win.prefs.weather.rainEffect = checked
+                    }
+                    QQC.CheckBox {
+                        text: "Falling snow"
+                        checked: win.prefs.weather.snowEffect
+                        enabled: win.prefs.weather.effects
+                        onToggled: win.prefs.weather.snowEffect = checked
+                    }
+                    QQC.CheckBox {
+                        text: "Animate in compact mode"
+                        checked: win.prefs.character.compactMotion
+                        onToggled: win.prefs.character.compactMotion = checked
+                    }
+                    QQC.CheckBox {
+                        text: "Reduce motion"
+                        checked: win.prefs.character.reducedMotion
+                        onToggled: win.prefs.character.reducedMotion = checked
                     }
                 }
             }
@@ -1088,17 +1124,18 @@ QQC.ApplicationWindow {
     }
 
     function findCity(name) {
+        const search = ++citySearchId
         cityStatus.text = "Looking…"
         const xhr = new XMLHttpRequest()
         xhr.onreadystatechange = function() {
-            if (xhr.readyState !== XMLHttpRequest.DONE)
+            if (xhr.readyState !== XMLHttpRequest.DONE || search !== win.citySearchId)
                 return
             let hit = null
             try {
                 const results = JSON.parse(xhr.responseText).results
                 hit = results && results.length ? results[0] : null
             } catch (e) {}
-            if (xhr.status !== 200 || !hit) {
+            if (xhr.status !== 200 || !hit || !isFinite(hit.latitude) || !isFinite(hit.longitude)) {
                 cityStatus.text = xhr.status === 200 ? "No city found with that name" : "Couldn't search right now"
                 return
             }

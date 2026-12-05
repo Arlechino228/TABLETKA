@@ -8,7 +8,7 @@ function describe(code) {
     if (code === 45 || code === 48) return { text: "Fog", icon: "weather-fog" }
     if (code >= 51 && code <= 57) return { text: "Drizzle", icon: "weather-showers-scattered" }
     if (code >= 61 && code <= 67) return { text: "Rain", icon: "weather-showers" }
-    if (code >= 71 && code <= 77) return { text: "Snow", icon: "weather-snow" }
+    if (code >= 71 && code <= 77 || code === 85 || code === 86) return { text: "Snow", icon: "weather-snow" }
     if (code >= 80 && code <= 82) return { text: "Showers", icon: "weather-showers" }
     if (code >= 95 && code <= 99) return { text: "Thunderstorm", icon: "weather-storm" }
     return { text: "", icon: "weather-none-available" }

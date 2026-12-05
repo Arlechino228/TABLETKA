@@ -10,9 +10,9 @@ QtObject {
     readonly property var defaults: ({
         style: { look: "notch", accent: "#0a84ff", coverTint: true, liveBars: true, theme: "dark", translucent: false, color: "", opacity: -1 },
         shape: { height: 32, idleWidth: 180, compactWidth: 260, radius: 12, ears: 8 },
-        behaviour: { cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: true, coverLookup: true, lyrics: true, pillLyrics: true, lyricSourcesOff: [] },
-        character: { enabled: true, eyeSize: 11, spacing: 6, color: "#ffffff", sensitivity: 65, music: true, weather: true, notifications: true, sleep: true, speed: 100 },
-        weather: { city: "", latitude: 0, longitude: 0, fahrenheit: false },
+        behaviour: { cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: true, collapseDelay: 350, keepWhileInteracting: true, coverLookup: true, lyrics: true, pillLyrics: true, lyricSourcesOff: [] },
+        character: { enabled: true, style: "eyes", intensity: 100, charging: true, compactMotion: true, reducedMotion: false, eyeSize: 11, spacing: 6, color: "#ffffff", sensitivity: 65, music: true, weather: true, notifications: true, sleep: true, speed: 100 },
+        weather: { city: "", effects: true, rainEffect: true, snowEffect: true, latitude: 0, longitude: 0, fahrenheit: false },
         quickButtons: { hidden: [] },
         panel: { time: true, date: true },
         show: { levels: true, notifications: true, privacy: true, devices: true, meetings: true, power: true, jobs: true },
@@ -54,6 +54,8 @@ QtObject {
     property Settings behaviour: Settings {
         location: prefs.location
         category: "behaviour"
+        property int collapseDelay: prefs.defaults.behaviour.collapseDelay
+        property bool keepWhileInteracting: prefs.defaults.behaviour.keepWhileInteracting
         property int cycleSeconds: prefs.defaults.behaviour.cycleSeconds
         property int swipeHoldSeconds: prefs.defaults.behaviour.swipeHoldSeconds
         property int pausedMinutes: prefs.defaults.behaviour.pausedMinutes
@@ -71,6 +73,11 @@ QtObject {
     property Settings character: Settings {
         location: prefs.location
         category: "character"
+        property string style: prefs.defaults.character.style
+        property int intensity: prefs.defaults.character.intensity
+        property bool charging: prefs.defaults.character.charging
+        property bool compactMotion: prefs.defaults.character.compactMotion
+        property bool reducedMotion: prefs.defaults.character.reducedMotion
         property bool enabled: prefs.defaults.character.enabled
         property int eyeSize: prefs.defaults.character.eyeSize
         property int spacing: prefs.defaults.character.spacing
@@ -100,6 +107,9 @@ QtObject {
     property Settings weather: Settings {
         location: prefs.location
         category: "weather"
+        property bool effects: prefs.defaults.weather.effects
+        property bool rainEffect: prefs.defaults.weather.rainEffect
+        property bool snowEffect: prefs.defaults.weather.snowEffect
         property string city: prefs.defaults.weather.city
         property real latitude: prefs.defaults.weather.latitude
         property real longitude: prefs.defaults.weather.longitude

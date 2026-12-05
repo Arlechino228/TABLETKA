@@ -1,4 +1,5 @@
 build/
+/build-backup-*/
 # Local tool state and planning notes
 .superpowers/
 .impeccable/

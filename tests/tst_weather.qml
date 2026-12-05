@@ -95,6 +95,25 @@ TestCase {
         compare(source.city, "Bandung")
     }
 
+    function test_detailed_forecast_starts_after_current_local_time() {
+        const source = createTemporaryObject(sourceComp, tc)
+        const detail = Object.assign({}, forecast, {
+            current: { temperature_2m: 29, apparent_temperature: 31, time: "2026-10-23T18:15",
+                       weather_code: 61, rain: 0.4, snowfall: 0, wind_speed_10m: 17 },
+            hourly: Object.assign({}, forecast.hourly, { precipitation_probability: [0, 0, 45, 70] }),
+            daily: Object.assign({}, forecast.daily, { time: ["2026-10-23"], precipitation_probability_max: [72] })
+        })
+        source.fetch = (url, done) => done(null, url.includes("geojs") ? geo : detail)
+        source.refresh()
+        compare(source.feelsLike, 31)
+        compare(source.precipitationChance, 45)
+        compare(source.detailedHours[0].hour, "19")
+        compare(source.detailedHours[0].chance, 70)
+        compare(source.hours[0].hour, "19")
+        compare(source.days[0].chance, 72)
+        compare(source.wind, 17)
+    }
+
     function test_weather_failure_keeps_last() {
         const source = createTemporaryObject(sourceComp, tc)
         source.refresh()
