@@ -1,6 +1,6 @@
 #include "clipboardhistory.h"
 
-#include <KSystemClipboard>
+#include "clipboardplatform.h"
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -29,14 +29,8 @@ ClipboardHistory::ClipboardHistory(const QString &directory, bool watchSystem, Q
     QDir().mkpath(m_dir);
     QFile::setPermissions(m_dir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
     load();
-    if (m_watch) {
-        // KSystemClipboard uses the Wayland data-control protocol, so it sees copies made while the island isn't focused.
-        auto *clip = KSystemClipboard::instance();
-        connect(clip, &KSystemClipboard::changed, this, [this, clip](QClipboard::Mode mode) {
-            if (mode == QClipboard::Clipboard)
-                handleMime(clip->mimeData(QClipboard::Clipboard));
-        });
-    }
+    if (m_watch)
+        ClipboardPlatform::watch(this, [this](const QMimeData *mime) { handleMime(mime); });
 }
 
 void ClipboardHistory::handleMime(const QMimeData *mime)
@@ -139,14 +133,14 @@ void ClipboardHistory::copy(const QString &id)
     else
         mime->setText(item.value(QStringLiteral("text")).toString());
     // The change comes back through handleMime, which moves the item to the top.
-    KSystemClipboard::instance()->setMimeData(mime, QClipboard::Clipboard);
+    ClipboardPlatform::copy(mime);
 }
 
 void ClipboardHistory::copyText(const QString &text)
 {
     auto *mime = new QMimeData;
     mime->setText(text);
-    KSystemClipboard::instance()->setMimeData(mime, QClipboard::Clipboard);
+    ClipboardPlatform::copy(mime);
 }
 
 void ClipboardHistory::pin(const QString &id, bool on)

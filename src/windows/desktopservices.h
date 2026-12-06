@@ -1,0 +1,138 @@
+#pragma once
+
+#include <QObject>
+#include <QPoint>
+#include <QStringList>
+#include <QVariantMap>
+#include <QWindow>
+#include <qqmlintegration.h>
+
+// These types keep the shared QML contracts available while native Windows
+// desktop integrations are added. Event sources stay quiet until supported.
+class InputRegion : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+public:
+    using QObject::QObject;
+    Q_INVOKABLE void set(QWindow *, const QRectF &) {}
+    Q_INVOKABLE void setKeyboard(QWindow *, bool, bool = false) {}
+    Q_INVOKABLE void setLayer(QWindow *, bool) {}
+    Q_INVOKABLE void setBlur(QWindow *, const QRectF &, qreal, bool) {}
+};
+
+class BlurSettings : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QString effect READ effect NOTIFY changed)
+    Q_PROPERTY(int strength MEMBER m_strength NOTIFY changed)
+public:
+    using QObject::QObject;
+    QString effect() const { return {}; }
+    Q_INVOKABLE void refresh() {}
+Q_SIGNALS:
+    void changed();
+private:
+    int m_strength = 12;
+};
+
+class WindowActivator : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+public:
+    using QObject::QObject;
+    Q_INVOKABLE void activate(const QString &, const QString & = {}, bool = false) {}
+    Q_INVOKABLE QString originHint(const QString &) const { return {}; }
+};
+
+class Notifier : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+public:
+    using QObject::QObject;
+    Q_INVOKABLE void timerDone(const QString & = QStringLiteral("Timer done"), const QString & = {}) {}
+};
+
+class NotificationWatcher : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+public:
+    using QObject::QObject;
+    Q_INVOKABLE void invokeAction(uint, const QString &) {}
+Q_SIGNALS:
+    void notified(const QVariantMap &notification);
+};
+
+class PlasmaSettings : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+public:
+    using QObject::QObject;
+    Q_INVOKABLE void setOsdEnabled(bool) {}
+    Q_INVOKABLE void setPopupsEnabled(bool) {}
+    Q_INVOKABLE void hidePopupsFor(const QString &) {}
+};
+
+class JobWatcher : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(bool enabled MEMBER m_enabled NOTIFY enabledChanged)
+public:
+    using QObject::QObject;
+Q_SIGNALS:
+    void enabledChanged();
+    void updated(const QString &key, const QVariantMap &props);
+    void ended(const QString &key, int code, const QString &error);
+    void ownerGone(const QString &sender);
+private:
+    bool m_enabled = false;
+};
+
+class FullScreenWatcher : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(bool enabled MEMBER m_enabled NOTIFY enabledChanged)
+    Q_PROPERTY(QString screenName MEMBER m_screenName NOTIFY screenNameChanged)
+    Q_PROPERTY(bool active READ active NOTIFY activeChanged)
+    Q_PROPERTY(bool trackCursor MEMBER m_trackCursor NOTIFY trackCursorChanged)
+    Q_PROPERTY(bool cursorAvailable READ cursorAvailable NOTIFY cursorChanged)
+    Q_PROPERTY(QPoint cursor READ cursor NOTIFY cursorChanged)
+public:
+    using QObject::QObject;
+    bool active() const { return false; }
+    bool cursorAvailable() const { return false; }
+    QPoint cursor() const { return {}; }
+Q_SIGNALS:
+    void enabledChanged();
+    void screenNameChanged();
+    void activeChanged();
+    void trackCursorChanged();
+    void cursorChanged();
+    void switched();
+private:
+    bool m_enabled = false;
+    bool m_trackCursor = false;
+    QString m_screenName;
+};
+
+class PanelShortcut : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+public:
+    using QObject::QObject;
+Q_SIGNALS:
+    void activated();
+    void clipboardActivated();
+};

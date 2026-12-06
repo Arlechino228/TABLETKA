@@ -959,7 +959,7 @@ FocusScope {
                         visible: false
                         onVisibleChanged: {
                             if (visible && String(animationFiles.folder) === "")
-                                animationFiles.folder = "file://" + StandardPaths.writableLocation(StandardPaths.HomeLocation)
+                                animationFiles.folder = StandardPaths.writableLocation(StandardPaths.HomeLocation)
                         }
                         FolderListModel {
                             id: animationFiles

@@ -18,9 +18,10 @@ private Q_SLOTS:
     void testCreatesPrivateFile()
     {
         QTemporaryDir dir;
-        const QString path = dir.filePath(QStringLiteral("island.conf"));
+        const QString path = dir.filePath(QStringLiteral("island #config.conf"));
         AppConfig config(path);
         QCOMPARE(config.path(), path);
+        QCOMPARE(QUrl(config.url()).toLocalFile(), path);
         QVERIFY(QFile::exists(path));
         QCOMPARE(QFile::permissions(path) & (QFileDevice::ReadGroup | QFileDevice::ReadOther), QFileDevice::Permissions());
     }

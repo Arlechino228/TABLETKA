@@ -16,22 +16,6 @@ QString AppConfig::autostartPath()
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/autostart/dynamic-island.desktop");
 }
 
-AppConfig::AppConfig(QObject *parent)
-    : AppConfig(defaultPath(), parent)
-{
-}
-
-AppConfig::AppConfig(const QString &path, QObject *parent)
-    : QObject(parent)
-    , m_path(path)
-{
-    // Create it before the settings page can write to it, so it is never readable by others.
-    QFile file(path);
-    if (!file.exists() && file.open(QIODevice::WriteOnly))
-        file.close();
-    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-}
-
 bool AppConfig::autostart() const
 {
     return QFile::exists(autostartPath());

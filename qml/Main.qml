@@ -39,7 +39,7 @@ Window {
 
     Prefs {
         id: prefs
-        location: "file://" + AppConfig.path
+        location: AppConfig.url
     }
 
     BlurSettings { id: blurSettings }

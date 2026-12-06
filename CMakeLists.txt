@@ -6,12 +6,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Qt dependencies shared by the application and its tests.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickTest Network Widgets ShaderTools Concurrent Test)
+find_package(KF6CalendarCore REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
 
 # Select the existing Linux backend, including its desktop integration.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 6.8 REQUIRED COMPONENTS DBus)
-    find_package(KF6CalendarCore REQUIRED)
     find_package(KF6GuiAddons REQUIRED)
     find_package(KF6Config REQUIRED)
     find_package(KF6IdleTime REQUIRED)
@@ -36,6 +36,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES ${CMAKE_BINARY_DIR}/org.tabletka.cpupolicy.policy DESTINATION ${TABLETKA_POLKIT_ACTION_DIR} COMPONENT CpuPolicy)
 
     set(tabletka_platform_entry_point src/main.cpp)
+    set(tabletka_media_players qml/MprisPlayers.qml)
+    set(tabletka_sound_source qml/SoundSource.qml)
+    set(tabletka_clipboard_backend src/clipboardplatformlinux.cpp)
+    set(tabletka_clipboard_libraries KF6::GuiAddons)
     set(tabletka_platform_sources
         src/audiospectrum.h src/audiospectrum.cpp
         src/wifinetworks.h src/wifinetworks.cpp
@@ -44,9 +48,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/inputregion.h src/inputregion.cpp
         src/notifier.h src/notifier.cpp
         src/systemstatus.h src/systemstatus.cpp
-        src/appconfig.h src/appconfig.cpp
-        src/calendarsource.h src/calendarsource.cpp
-        src/clipboardhistory.h src/clipboardhistory.cpp
+        src/appconfig.cpp
         src/blursettings.h src/blursettings.cpp
         src/windowactivator.h src/windowactivator.cpp
         src/notificationwatcher.h src/notificationwatcher.cpp
@@ -63,29 +65,53 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(tabletka_platform_libraries
         tabletka_cpupolicy
         Qt6::DBus
-        KF6::CalendarCore KF6::GuiAddons KF6::ConfigCore
+        KF6::ConfigCore
         KF6::IdleTime KF6::GlobalAccel KF6::WindowSystem
         PkgConfig::DBUS1 PkgConfig::PULSE LayerShellQt::Interface
     )
+elseif(WIN32)
+    find_package(KF6Kirigami REQUIRED)
+    set(tabletka_platform_entry_point src/windows/main.cpp)
+    set(tabletka_platform_include_dir src/windows)
+    set(tabletka_media_players qml/windows/MprisPlayers.qml)
+    set(tabletka_sound_source qml/windows/SoundSource.qml)
+    set(tabletka_clipboard_backend src/windows/clipboardplatform.cpp)
+    set_source_files_properties(${tabletka_media_players} PROPERTIES QT_RESOURCE_ALIAS qml/MprisPlayers.qml)
+    set_source_files_properties(${tabletka_sound_source} PROPERTIES QT_RESOURCE_ALIAS qml/SoundSource.qml)
+    set(tabletka_platform_sources
+        src/windows/appconfig.cpp
+        src/windows/desktopservices.h
+        src/windows/mediaservices.h
+        src/windows/systemservices.h
+    )
+    set(tabletka_platform_libraries KF6::Kirigami)
+    # The source tree also contains Plasma-only QML files for the Linux build.
+    set(tabletka_qml_options NO_IMPORT_SCAN)
 else()
-    message(FATAL_ERROR "TABLETKA currently provides a Linux desktop backend.")
+    message(FATAL_ERROR "TABLETKA currently provides Linux and Windows desktop backends.")
 endif()
 
 qt_add_executable(dynamic-island ${tabletka_platform_entry_point})
 qt_add_qml_module(dynamic-island
     URI Island
+    ${tabletka_qml_options}
     RESOURCES qml/fan.svg qml/charging.svg qml/raindrop.svg qml/snowflake.svg
     SOURCES
         src/notesstore.h src/notesstore.cpp
         src/covercolor.h src/covercolor.cpp
         src/notificationlog.h src/notificationlog.cpp
+        src/appconfig.h src/appconfigstorage.cpp
+        src/calendarsource.h src/calendarsource.cpp
+        src/clipboardhistory.h src/clipboardhistory.cpp src/clipboardplatform.h
+        ${tabletka_clipboard_backend}
         ${tabletka_platform_sources}
-    QML_FILES qml/PillButton.qml qml/PillSlider.qml qml/SegmentedPills.qml qml/SystemPanel.qml qml/WifiPanel.qml qml/IslandCharacter.qml qml/characters.js qml/CharacterWeather.qml qml/AudioSpectrumEdge.qml qml/PillWeather.qml qml/WeatherPage.qml qml/HardwareSlider.qml qml/FanCurveGraph.qml qml/HardwarePanel.qml qml/PowerPanel.qml qml/Main.qml qml/logic.js qml/PlayerSource.qml qml/MprisPlayers.qml qml/Bars.qml qml/Island.qml qml/ControlButton.qml qml/CoverArt.qml qml/MusicPlayer.qml qml/HomePanel.qml qml/TimerModel.qml qml/TimerCard.qml qml/QuickButtons.qml qml/weather.js qml/WeatherSource.qml qml/WeatherCard.qml qml/MonthCalendar.qml qml/UpNext.qml qml/MusicCard.qml qml/Prefs.qml qml/Tape.qml qml/TimerTab.qml qml/Pill.qml qml/PixelCat.qml qml/CharacterEyes.qml qml/IdleArt.qml qml/VolumeSlider.qml qml/Mixer.qml qml/SoundSource.qml qml/SettingsWindow.qml qml/ClipboardTab.qml qml/NotesTab.qml qml/AlertView.qml qml/ShelfTab.qml qml/ColorTab.qml qml/JobsModel.qml qml/NotificationHistory.qml qml/NotificationsTab.qml qml/LyricsSource.qml qml/LyricsView.qml qml/UpdatesTab.qml qml/Slide.qml qml/TourCard.qml qml/PillMenu.qml qml/PeekSeekBar.qml qml/LivePosition.qml qml/CoverFlyer.qml qml/BluetoothDevices.qml
+    QML_FILES qml/PillButton.qml qml/PillSlider.qml qml/SegmentedPills.qml qml/SystemPanel.qml qml/WifiPanel.qml qml/IslandCharacter.qml qml/characters.js qml/CharacterWeather.qml qml/AudioSpectrumEdge.qml qml/PillWeather.qml qml/WeatherPage.qml qml/HardwareSlider.qml qml/FanCurveGraph.qml qml/HardwarePanel.qml qml/PowerPanel.qml qml/Main.qml qml/logic.js qml/PlayerSource.qml ${tabletka_media_players} qml/Bars.qml qml/Island.qml qml/ControlButton.qml qml/CoverArt.qml qml/MusicPlayer.qml qml/HomePanel.qml qml/TimerModel.qml qml/TimerCard.qml qml/QuickButtons.qml qml/weather.js qml/WeatherSource.qml qml/WeatherCard.qml qml/MonthCalendar.qml qml/UpNext.qml qml/MusicCard.qml qml/Prefs.qml qml/Tape.qml qml/TimerTab.qml qml/Pill.qml qml/PixelCat.qml qml/CharacterEyes.qml qml/IdleArt.qml qml/VolumeSlider.qml qml/Mixer.qml ${tabletka_sound_source} qml/SettingsWindow.qml qml/ClipboardTab.qml qml/NotesTab.qml qml/AlertView.qml qml/ShelfTab.qml qml/ColorTab.qml qml/JobsModel.qml qml/NotificationHistory.qml qml/NotificationsTab.qml qml/LyricsSource.qml qml/LyricsView.qml qml/UpdatesTab.qml qml/Slide.qml qml/TourCard.qml qml/PillMenu.qml qml/PeekSeekBar.qml qml/LivePosition.qml qml/CoverFlyer.qml qml/BluetoothDevices.qml
 )
-target_include_directories(dynamic-island PRIVATE src)
+target_include_directories(dynamic-island PRIVATE src ${tabletka_platform_include_dir})
 qt_add_shaders(dynamic-island "shaders" PREFIX "/" FILES shaders/aurora.frag shaders/wave.frag shaders/fireflies.frag)
 target_link_libraries(dynamic-island PRIVATE
-    Qt6::Widgets Qt6::Quick Qt6::Network Qt6::Concurrent
+    Qt6::Widgets Qt6::Quick Qt6::Network Qt6::Concurrent KF6::CalendarCore
+    ${tabletka_clipboard_libraries}
     ${tabletka_platform_libraries}
 )
 
@@ -117,6 +143,16 @@ target_include_directories(tst_history PRIVATE src)
 target_link_libraries(tst_history PRIVATE Qt6::Test Qt6::Qml)
 add_test(NAME cpp_history COMMAND tst_history)
 
+qt_add_executable(tst_calendar tests/cpp/tst_calendar.cpp src/calendarsource.cpp src/calendarsource.h)
+target_include_directories(tst_calendar PRIVATE src)
+target_link_libraries(tst_calendar PRIVATE Qt6::Test Qt6::Network Qt6::Qml Qt6::Concurrent KF6::CalendarCore)
+add_test(NAME cpp_calendar COMMAND tst_calendar)
+
+qt_add_executable(tst_clipboard tests/cpp/tst_clipboard.cpp src/clipboardhistory.cpp src/clipboardhistory.h ${tabletka_clipboard_backend})
+target_include_directories(tst_clipboard PRIVATE src)
+target_link_libraries(tst_clipboard PRIVATE Qt6::Test Qt6::Gui Qt6::Qml ${tabletka_clipboard_libraries})
+add_test(NAME cpp_clipboard COMMAND tst_clipboard)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The current QML suite uses the Linux desktop integrations.
     find_program(QMLTESTRUNNER qmltestrunner HINTS ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS} /usr/lib/qt6/bin REQUIRED)
@@ -135,20 +171,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(tst_systemstatus PRIVATE Qt6::Test Qt6::Gui Qt6::DBus Qt6::Qml KF6::IdleTime)
     add_test(NAME cpp_systemstatus COMMAND tst_systemstatus)
 
-    qt_add_executable(tst_calendar tests/cpp/tst_calendar.cpp src/calendarsource.cpp src/calendarsource.h)
-    target_include_directories(tst_calendar PRIVATE src)
-    target_link_libraries(tst_calendar PRIVATE Qt6::Test Qt6::Network Qt6::Qml Qt6::Concurrent KF6::CalendarCore)
-    add_test(NAME cpp_calendar COMMAND tst_calendar)
-
-    qt_add_executable(tst_appconfig tests/cpp/tst_appconfig.cpp src/appconfig.cpp src/appconfig.h)
+    qt_add_executable(tst_appconfig tests/cpp/tst_appconfig.cpp src/appconfig.cpp src/appconfigstorage.cpp src/appconfig.h)
     target_include_directories(tst_appconfig PRIVATE src)
     target_link_libraries(tst_appconfig PRIVATE Qt6::Test Qt6::Qml)
     add_test(NAME cpp_appconfig COMMAND tst_appconfig)
-
-    qt_add_executable(tst_clipboard tests/cpp/tst_clipboard.cpp src/clipboardhistory.cpp src/clipboardhistory.h)
-    target_include_directories(tst_clipboard PRIVATE src)
-    target_link_libraries(tst_clipboard PRIVATE Qt6::Test Qt6::Gui Qt6::Qml KF6::GuiAddons)
-    add_test(NAME cpp_clipboard COMMAND tst_clipboard)
 
     qt_add_executable(tst_blursettings tests/cpp/tst_blursettings.cpp src/blursettings.cpp src/blursettings.h)
     target_include_directories(tst_blursettings PRIVATE src)

@@ -1,9 +1,10 @@
 #pragma once
 
 #include <QObject>
+#include <QUrl>
 #include <qqmlintegration.h>
 
-// Owns ~/.config/dynamic-island.conf, which may hold secret calendar links, so it is kept private (0600).
+// Owns the settings file, which may contain private calendar links.
 class AppConfig : public QObject
 {
     Q_OBJECT
@@ -11,6 +12,7 @@ class AppConfig : public QObject
     QML_SINGLETON
 
     Q_PROPERTY(QString path READ path CONSTANT)
+    Q_PROPERTY(QString url READ url CONSTANT)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
 
 public:
@@ -18,6 +20,7 @@ public:
     explicit AppConfig(const QString &path, QObject *parent = nullptr);
 
     QString path() const { return m_path; }
+    QString url() const { return QUrl::fromLocalFile(m_path).toString(QUrl::FullyEncoded); }
     bool autostart() const;
     void setAutostart(bool on);
 
