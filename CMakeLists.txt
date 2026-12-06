@@ -15,6 +15,10 @@ if(NOT TABLETKA_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.+-]+)?
     message(FATAL_ERROR "TABLETKA_VERSION must be a Semantic Version without the v prefix")
 endif()
 configure_file(src/updateproduct.h.in updateproduct.h @ONLY)
+# Recompile consumers when only the configured version or signing key changes.
+set_source_files_properties(
+    src/appupdater.cpp src/updatehelper.cpp src/updateverification.cpp src/main.cpp src/windows/main.cpp
+    PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/updateproduct.h")
 
 # Qt dependencies shared by the application and its tests.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickTest Network Widgets ShaderTools Concurrent Test)
