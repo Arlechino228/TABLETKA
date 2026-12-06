@@ -43,6 +43,8 @@ Item {
     palette.brightText: theme.brightText
     // What the window's blur should cover: the island's shape while it's visible.
     readonly property real blurRadius: notch.r
+    readonly property real inputTopRadius: notch.topR
+    readonly property real inputEar: notch.ear
     property var audioBands: []
     property var edgeEffects: null
     property bool liveEdge: true

@@ -1,6 +1,8 @@
 #include "appconfig.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QSettings>
 #include <QStandardPaths>
 
 QString AppConfig::defaultPath()
@@ -10,17 +12,32 @@ QString AppConfig::defaultPath()
     return QDir(directory).filePath(QStringLiteral("dynamic-island.conf"));
 }
 
-// The autostart setting is kept in QML for the future Windows implementation.
-bool AppConfig::autostart() const
+namespace {
+QString runCommand()
 {
-    return false;
+    return QStringLiteral("\"%1\"").arg(QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
+}
 }
 
 QString AppConfig::autostartPath()
 {
-    return {};
+    return QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 }
 
-void AppConfig::setAutostart(bool)
+bool AppConfig::autostart() const
 {
+    const QSettings startup(autostartPath(), QSettings::NativeFormat);
+    return startup.value(QStringLiteral("TABLETKA")).toString() == runCommand();
+}
+
+void AppConfig::setAutostart(bool enabled)
+{
+    QSettings startup(autostartPath(), QSettings::NativeFormat);
+    const auto key = QStringLiteral("TABLETKA");
+    if (enabled)
+        startup.setValue(key, runCommand());
+    else
+        startup.remove(key);
+    startup.sync();
+    Q_EMIT autostartChanged();
 }

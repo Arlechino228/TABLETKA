@@ -10,6 +10,8 @@ Window {
     // Keep the layer surface stable as the island morphs. Only the island is in its input region.
     height: Math.min(760, screen?.height || 760, screen?.desktopAvailableHeight || 760)
     visible: false
+    property bool platformHidden: false
+    readonly property bool windowsBackend: Qt.platform.os === "windows"
     color: "transparent"
     flags: Qt.FramelessWindowHint
 
@@ -30,9 +32,14 @@ Window {
     }
 
     function updateInputRegion() {
-        InputRegion.set(root, island.inputRect)
+        if (windowsBackend)
+            InputRegion.setShape(root, island.inputRect, island.blurRadius, island.inputTopRadius, island.inputEar)
+        else
+            InputRegion.set(root, island.inputRect)
         updateBlur()
     }
+    onScreenChanged: if (windowsBackend) Qt.callLater(updateInputRegion)
+
     function updateBlur() {
         InputRegion.setBlur(root, island.inputRect, island.blurRadius, island.blurBehind && island.translucent && island.height > 0.5)
     }
@@ -431,7 +438,8 @@ Window {
         }
         desktopCursorAvailable: fullScreen.cursorAvailable
         // Layer shell centers the top-anchored window on its output.
-        desktopCursor: Qt.point(fullScreen.cursor.x - Screen.virtualX - (Screen.width - root.width) / 2,
+        desktopCursor: root.windowsBackend ? Qt.point(fullScreen.cursor.x - root.x, fullScreen.cursor.y - root.y)
+                          : Qt.point(fullScreen.cursor.x - Screen.virtualX - (Screen.width - root.width) / 2,
                                 fullScreen.cursor.y - Screen.virtualY)
         panelTime: prefs.panel.time
         panelDate: prefs.panel.date
@@ -482,6 +490,9 @@ Window {
             calendarSource.refreshIfStale()
         }
         onInputRectChanged: root.updateInputRegion()
+        onInputTopRadiusChanged: if (root.windowsBackend) root.updateInputRegion()
+        onInputEarChanged: if (root.windowsBackend) root.updateInputRegion()
+        onBlurRadiusChanged: if (root.windowsBackend) root.updateInputRegion()
         coveredByFullScreen: fullScreen.active
         onWantsFrontChanged: InputRegion.setLayer(root, wantsFront)
     }
@@ -543,7 +554,7 @@ Window {
     Connections {
         target: SystemStatus
         function onChanged() {
-            if (root.visible === SystemStatus.editMode) {
+            if (!root.platformHidden && root.visible === SystemStatus.editMode) {
                 island.open = false
                 root.visible = !SystemStatus.editMode
                 root.updateInputRegion()

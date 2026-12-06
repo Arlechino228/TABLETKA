@@ -28,10 +28,10 @@ class SystemStatus : public QObject
 public:
     using QObject::QObject;
 
-    int battery() const { return -1; }
-    bool charging() const { return false; }
-    QString batteryState() const { return {}; }
-    int batteryMinutes() const { return -1; }
+    int battery() const { return m_battery; }
+    bool charging() const { return m_plugged; }
+    QString batteryState() const { return m_batteryState; }
+    int batteryMinutes() const { return m_batteryMinutes; }
     double batteryWatts() const { return -1; }
     int batteryHealth() const { return -1; }
     int volume() const { return 0; }
@@ -39,12 +39,12 @@ public:
     bool wifi() const { return false; }
     bool bluetooth() const { return false; }
     bool dnd() const { return m_dnd; }
-    bool keepAwake() const { return false; }
+    bool keepAwake() const { return m_keepAwake; }
     bool editMode() const { return false; }
     bool userIdle() const { return false; }
 
-    Q_INVOKABLE void refresh() {}
-    Q_INVOKABLE void refreshBattery() {}
+    Q_INVOKABLE void refresh() { refreshBattery(); }
+    Q_INVOKABLE void refreshBattery();
     Q_INVOKABLE void refreshEditMode() {}
     Q_INVOKABLE bool dndActive(bool = false) const { return dnd(); }
     Q_INVOKABLE void toggleMute() {}
@@ -58,9 +58,9 @@ public:
         m_dnd = on;
         Q_EMIT changed();
     }
-    Q_INVOKABLE void setKeepAwake(bool) {}
+    Q_INVOKABLE void setKeepAwake(bool enabled);
     Q_INVOKABLE void screenshot() {}
-    Q_INVOKABLE void lock() {}
+    Q_INVOKABLE void lock();
     Q_INVOKABLE void pickColor() {}
 
 Q_SIGNALS:
@@ -70,6 +70,11 @@ Q_SIGNALS:
     void colorPicked(const QString &hex);
 private:
     bool m_dnd = false;
+    bool m_keepAwake = false;
+    bool m_plugged = false;
+    int m_battery = -1;
+    int m_batteryMinutes = -1;
+    QString m_batteryState;
 };
 
 class WifiNetworks : public QObject
@@ -104,17 +109,21 @@ class PowerActions : public QObject
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
     using QObject::QObject;
-    QStringList actions() const { return {}; }
-    QStringList profiles() const { return {}; }
-    QString activeProfile() const { return {}; }
+    QStringList actions() const { return {QStringLiteral("lock")}; }
+    QStringList profiles() const { return m_profiles; }
+    QString activeProfile() const { return m_activeProfile; }
     bool busy() const { return false; }
-    QString error() const { return tr("Power actions are unavailable on Windows."); }
-    Q_INVOKABLE void refresh() {}
-    Q_INVOKABLE void refreshProfiles() {}
-    Q_INVOKABLE void perform(const QString &, bool = false) {}
-    Q_INVOKABLE void setProfile(const QString &) {}
+    QString error() const { return m_error; }
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void refreshProfiles();
+    Q_INVOKABLE void perform(const QString &action, bool confirmed = false);
+    Q_INVOKABLE void setProfile(const QString &profile);
 Q_SIGNALS:
     void changed();
+private:
+    QStringList m_profiles;
+    QString m_activeProfile;
+    QString m_error;
 };
 
 class HardwareControl : public QObject

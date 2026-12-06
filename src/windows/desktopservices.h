@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QPoint>
+#include <QRegion>
 #include <QStringList>
 #include <QVariantMap>
 #include <QWindow>
@@ -16,10 +17,14 @@ class InputRegion : public QObject
     QML_SINGLETON
 public:
     using QObject::QObject;
-    Q_INVOKABLE void set(QWindow *, const QRectF &) {}
-    Q_INVOKABLE void setKeyboard(QWindow *, bool, bool = false) {}
+    Q_INVOKABLE void setShape(QWindow *window, const QRectF &rect, qreal bottomRadius, qreal topRadius, qreal ear);
+    Q_INVOKABLE void setKeyboard(QWindow *window, bool enabled, bool exclusive = false);
     Q_INVOKABLE void setLayer(QWindow *, bool) {}
     Q_INVOKABLE void setBlur(QWindow *, const QRectF &, qreal, bool) {}
+
+private:
+    QRegion m_region;
+    WId m_window = 0;
 };
 
 class BlurSettings : public QObject

@@ -80,11 +80,12 @@ elseif(WIN32)
     set_source_files_properties(${tabletka_sound_source} PROPERTIES QT_RESOURCE_ALIAS qml/SoundSource.qml)
     set(tabletka_platform_sources
         src/windows/appconfig.cpp
-        src/windows/desktopservices.h
+        src/windows/desktopservices.h src/windows/desktopservices.cpp
+        src/windows/power.cpp
         src/windows/mediaservices.h
         src/windows/systemservices.h
     )
-    set(tabletka_platform_libraries KF6::Kirigami)
+    set(tabletka_platform_libraries KF6::Kirigami PowrProf User32 Gdi32)
     # The source tree also contains Plasma-only QML files for the Linux build.
     set(tabletka_qml_options NO_IMPORT_SCAN)
 else()
@@ -92,6 +93,10 @@ else()
 endif()
 
 qt_add_executable(dynamic-island ${tabletka_platform_entry_point})
+if(WIN32)
+    set_target_properties(dynamic-island PROPERTIES WIN32_EXECUTABLE ON)
+    target_compile_definitions(dynamic-island PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
 qt_add_qml_module(dynamic-island
     URI Island
     ${tabletka_qml_options}
