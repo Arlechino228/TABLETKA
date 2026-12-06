@@ -12,7 +12,6 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QScreen>
-#include <QStyle>
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <windows.h>
@@ -68,6 +67,7 @@ int main(int argc, char *argv[])
         return 1;
     app.setApplicationName(QStringLiteral("TABLETKA"));
     app.setApplicationDisplayName(QStringLiteral("TABLETKA"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/tabletka.ico")));
 
     QQmlApplicationEngine engine;
     engine.loadFromModule("Island", "Main");
@@ -127,7 +127,7 @@ int main(int argc, char *argv[])
     QMetaObject::invokeMethod(window, "updateInputRegion", Qt::DirectConnection);
     window->show();
 
-    QSystemTrayIcon tray(QIcon::fromTheme(QStringLiteral("media-playback-start"), app.style()->standardIcon(QStyle::SP_ComputerIcon)));
+    QSystemTrayIcon tray(app.windowIcon());
     QMenu menu;
     if (trayAvailable) {
         app.setQuitOnLastWindowClosed(false);
@@ -170,6 +170,8 @@ int main(int argc, char *argv[])
             notifier->setTray(&tray);
     }
 
+    if (app.arguments().contains(QStringLiteral("--smoke-test")))
+        QTimer::singleShot(1500, &app, &QCoreApplication::quit);
     const int result = app.exec();
     if (acNotifications)
         UnregisterPowerSettingNotification(acNotifications);

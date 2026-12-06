@@ -97,7 +97,12 @@ endif()
 
 qt_add_executable(dynamic-island ${tabletka_platform_entry_point})
 if(WIN32)
+    enable_language(RC)
     set_target_properties(dynamic-island PROPERTIES WIN32_EXECUTABLE ON)
+    target_sources(dynamic-island PRIVATE packaging/windows/tabletka.rc)
+    target_include_directories(dynamic-island PRIVATE packaging/windows)
+    qt_add_resources(dynamic-island "windows_icon" PREFIX "/" BASE packaging/windows
+        FILES packaging/windows/tabletka.ico)
     target_compile_definitions(dynamic-island PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MSVC)
         target_compile_options(dynamic-island PRIVATE /utf-8 /bigobj)
