@@ -1,8 +1,6 @@
 # TABLETKA
 
-# TABLETKA
-
-A native desktop companion for Linux and KDE Plasma.
+A native desktop companion for Linux with KDE Plasma and for Windows.
 Built with C++, Qt 6 and QML.
 
 [English](#english) | [Русский](#русский)
@@ -77,24 +75,46 @@ Hardware control availability depends on the laptop model and system permissions
 
 ### Windows 10 and 11 development build
 
+#### Install or run without installation
+
+For Windows 10 x64 (1809 or later) and Windows 11 x64, use the Windows x64 build artifacts. Both packages contain the application and its runtime dependencies.
+
+- Run `TABLETKA-Setup-x64.exe`, choose English or Russian, and select the desktop shortcut and sign-in startup options you want. Launch **TABLETKA** from the Start menu. Remove it under **Settings → Apps**. The uninstaller removes the installed files, shortcuts and the startup entry pointing to this installation. It also offers to delete the settings, notes and history shared with portable copies.
+- To run without installing, extract all of `TABLETKA-Portable-x64.zip` to a folder and open `TABLETKA.exe` inside it. Keep the executable and its neighboring files together. Settings and saved content use your Windows user profile.
+
+Git, Node.js, Python, CMake, Qt and Visual Studio are needed only as applicable to development. End users can run either package without installing those tools.
+
 The native Windows backend targets Windows 10 x64 (version 1809 or later) and Windows 11 x64. These are build targets. A native MSVC build and hardware verification are still pending. [Qt 6.8 platform requirements](https://doc.qt.io/qt-6.8/windows.html) · [Windows media session requirements](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
 
 #### Build and run with MSVC
 
 1. Install Visual Studio 2022 with **Desktop development with C++**, the x64 MSVC tools, a Windows SDK with C++/WinRT headers (10.0.22621.0 or later), and CMake 3.24 or later. [C++/WinRT setup](https://learn.microsoft.com/en-us/windows/apps/develop/cpp-winrt/get-started)
-2. Use a single MSVC x64 dependency prefix with Qt 6.8 or newer, Qt Declarative and Shader Tools, KF6 Kirigami, KCalendarCore and KIconThemes, plus Breeze icons. KDE Craft is one way to provision those dependencies. In its x64 MSVC shell, run `craft kirigami kcalendarcore kiconthemes breeze-icons`. Install any missing Qt modules from the same Craft prefix. [KDE Craft setup](https://develop.kde.org/docs/getting-started/building/craft/craft-windows/) · [Kirigami icons on Windows](https://develop.kde.org/docs/getting-started/kirigami/platforms-windows/#shipping-icons)
+2. Use a single KDE Craft MSVC x64 prefix with Qt 6.8 or newer. Run the following commands in the Craft shell. [KDE Craft setup](https://develop.kde.org/docs/getting-started/building/craft/craft-windows/) · [Kirigami icons on Windows](https://develop.kde.org/docs/getting-started/kirigami/platforms-windows/#shipping-icons)
+
+   ```powershell
+   craft libs/qt6/qtbase libs/qt6/qtdeclarative libs/qt6/qtshadertools libs/qt6/qttools
+   craft kde/frameworks/tier1/kirigami kde/frameworks/tier1/kcalendarcore kde/frameworks/tier3/kiconthemes kde/frameworks/tier1/breeze-icons
+   ```
 3. In the Craft shell (or an x64 Developer PowerShell configured for your dependency prefix), run from the root of your local `develop-windows` checkout. Adjust the prefix if Craft is installed elsewhere.
 
 ```powershell
-$prefix = 'C:\CraftRoot'
+$prefix = (Resolve-Path ./build/craft).Path
 $env:PATH = "$prefix/bin;$env:PATH"
-cmake -S . -B ../tabletka-build-windows-x64 -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$prefix"
-cmake --build ../tabletka-build-windows-x64 --config Release --parallel
-ctest --test-dir ../tabletka-build-windows-x64 -C Release --output-on-failure
-Start-Process ../tabletka-build-windows-x64/Release/dynamic-island.exe
+cmake -S . -B build/developer-windows-x64 -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$prefix"
+cmake --build build/developer-windows-x64 --config Release --parallel
+ctest --test-dir build/developer-windows-x64 -C Release --output-on-failure
+Start-Process build/developer-windows-x64/Release/dynamic-island.exe
 ```
 
 This procedure runs from a development environment with Qt and KF6 available. If Qt reports a missing QML module, set `QML_IMPORT_PATH` to the Qt/KF6 QML installation root, which contains `org\kde\kirigami`. A standalone distribution also needs the Qt platform and QML plugins, KDE plugin DLLs and icon theme assets, and the MSVC runtime. [Qt deployment documentation](https://doc.qt.io/qt-6.8/windows-deployment.html)
+
+To build both packages, open an x64 Visual Studio developer shell with Ninja and Inno Setup 6.7 available. From the repository root, run the following command with paths to your Craft installation and Inno Setup compiler.
+
+```powershell
+./packaging/windows/build.ps1 -CraftRoot ./build/craft -InnoCompiler ./build/inno/ISCC.exe
+```
+
+The script builds Release, runs CTest, checks startup from the staged distribution, and writes both packages to `dist/windows`. The **Windows x64 packages** workflow uploads the two files as workflow artifacts.
 
 #### Native checks on a Windows computer
 
@@ -116,6 +136,15 @@ This procedure runs from a development environment with Qt and KF6 available. If
 ---
 
 ## Русский
+
+### Установка и запуск в Windows
+
+Пакеты предназначены для Windows 10 x64 (версия 1809 или новее) и Windows 11 x64. Они содержат приложение и библиотеки, необходимые для запуска. Устанавливать Git, Node.js, Python, CMake, Qt или Visual Studio пользователю не нужно.
+
+- Запустите `TABLETKA-Setup-x64.exe`, выберите русский или английский язык и отметьте нужные параметры ярлыка на рабочем столе и запуска при входе в Windows. Чтобы открыть приложение, выберите **TABLETKA** в меню «Пуск». Для удаления используйте **Параметры → Приложения**. Будут удалены установленные файлы, ярлыки и запись автозапуска этой установки. При желании можно также удалить настройки, заметки и историю, общие с портативными копиями.
+- Для запуска без установки полностью распакуйте `TABLETKA-Portable-x64.zip` в отдельную папку и откройте `TABLETKA.exe`. Храните программу и библиотеки в одной папке. Настройки и личные данные сохраняются в профиле пользователя Windows.
+
+Разработчики могут собрать оба пакета скриптом `packaging/windows/build.ps1` из x64 Developer PowerShell, указав каталог KDE Craft и путь к `ISCC.exe`. Готовые файлы появятся в `dist/windows`.
 
 ### Системные требования
 

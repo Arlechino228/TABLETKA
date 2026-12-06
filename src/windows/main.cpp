@@ -82,6 +82,13 @@ int main(int argc, char *argv[])
     auto *power = engine.singletonInstance<PowerActions *>("Island", "PowerActions");
     if (!system || !power)
         return 1;
+    window->setTitle(app.applicationDisplayName());
+    if (app.arguments().contains(QStringLiteral("--smoke-test"))) {
+        QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&app] {
+            QTimer::singleShot(1000, &app, &QCoreApplication::quit);
+        }, Qt::SingleShotConnection);
+        QTimer::singleShot(10000, &app, [] { QCoreApplication::exit(2); });
+    }
     window->setFlag(Qt::WindowStaysOnTopHint);
     WindowEvents windowEvents;
     window->installEventFilter(&windowEvents);
@@ -170,8 +177,6 @@ int main(int argc, char *argv[])
             notifier->setTray(&tray);
     }
 
-    if (app.arguments().contains(QStringLiteral("--smoke-test")))
-        QTimer::singleShot(1500, &app, &QCoreApplication::quit);
     const int result = app.exec();
     if (acNotifications)
         UnregisterPowerSettingNotification(acNotifications);

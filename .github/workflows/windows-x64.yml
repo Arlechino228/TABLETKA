@@ -1,0 +1,64 @@
+name: Windows x64 packages
+
+on:
+  push:
+    branches: [develop-windows]
+  pull_request:
+    branches: [develop-windows]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Provision Qt and KDE Frameworks
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force build/tooling | Out-Null
+          $prefix = "$PWD/build/craft"
+          $bootstrap = "$PWD/build/tooling/CraftBootstrap.py"
+          $env:CRAFT_LOG_FILE = "$PWD/build/tooling/craft.log"
+          Invoke-WebRequest -UseBasicParsing https://invent.kde.org/packaging/craft/-/raw/master/setup/CraftBootstrap.py -OutFile $bootstrap
+          @('1', "$PWD/build/craft-short", '1', '1') | python $bootstrap --prefix $prefix --branch master
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$prefix/craft/bin/craft.py" libs/qt6/qtbase libs/qt6/qtdeclarative libs/qt6/qtshadertools libs/qt6/qttools kde/frameworks/tier1/kirigami kde/frameworks/tier1/kcalendarcore kde/frameworks/tier3/kiconthemes kde/frameworks/tier1/breeze-icons
+          exit $LASTEXITCODE
+      - name: Install Inno Setup
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = "$PWD/build/tooling/innosetup.exe"
+          Invoke-WebRequest -UseBasicParsing https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe -OutFile $setup
+          $signature = Get-AuthenticodeSignature $setup
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Pyrsys') {
+            throw 'The Inno Setup download failed signature verification.'
+          }
+          $installer = Start-Process $setup -ArgumentList /VERYSILENT,/SUPPRESSMSGBOXES,/NORESTART,/CURRENTUSER,/PORTABLE=1,"/DIR=$PWD/build/inno" -Wait -PassThru
+          exit $installer.ExitCode
+      - name: Build, test and package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio 2022 x64 build tools were not found.' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          ./packaging/windows/build.ps1 -CraftRoot ./build/craft -InnoCompiler ./build/inno/ISCC.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TABLETKA-Windows-x64
+          if-no-files-found: error
+          path: |
+            dist/windows/TABLETKA-Setup-x64.exe
+            dist/windows/TABLETKA-Portable-x64.zip

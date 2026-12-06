@@ -1,4 +1,4 @@
-[Setup]
+﻿[Setup]
 AppId=TABLETKA
 AppName=TABLETKA
 AppVersion=1.0
@@ -23,6 +23,10 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [CustomMessages]
 english.StartWithWindows=Start TABLETKA when I sign in
 russian.StartWithWindows=Запускать TABLETKA при входе в Windows
+english.RemoveProfile=Also delete TABLETKA settings, notes, clipboard history and notification history from your Windows profile? This affects portable copies too.
+russian.RemoveProfile=Удалить также настройки TABLETKA, заметки, историю буфера обмена и уведомлений из профиля Windows? Это затронет и портативные копии.
+english.RemoveProfileFailed=Some TABLETKA user data could not be removed.
+russian.RemoveProfileFailed=Не удалось удалить часть пользовательских данных TABLETKA.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
@@ -60,7 +64,25 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  SettingsDir, DataDir: String;
+  Removed: Boolean;
 begin
   if CurUninstallStep = usUninstall then
     RemoveInstalledStartupEntry;
+  if CurUninstallStep <> usPostUninstall then
+    Exit;
+  SettingsDir := ExpandConstant('{localappdata}\TABLETKA');
+  DataDir := ExpandConstant('{localappdata}\dynamic-island');
+  if not (DirExists(SettingsDir) or DirExists(DataDir)) or UninstallSilent then
+    Exit;
+  if MsgBox(CustomMessage('RemoveProfile'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
+    Exit;
+  Removed := True;
+  if DirExists(SettingsDir) and not DelTree(SettingsDir, True, True, True) then
+    Removed := False;
+  if DirExists(DataDir) and not DelTree(DataDir, True, True, True) then
+    Removed := False;
+  if not Removed then
+    MsgBox(CustomMessage('RemoveProfileFailed'), mbError, MB_OK);
 end;

@@ -1,4 +1,5 @@
 build/
+/dist/windows/
 /build-backup-*/
 # Local tool state and planning notes
 .superpowers/

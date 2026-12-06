@@ -101,6 +101,7 @@ if(WIN32)
     set_target_properties(dynamic-island PROPERTIES WIN32_EXECUTABLE ON)
     target_sources(dynamic-island PRIVATE packaging/windows/tabletka.rc)
     target_include_directories(dynamic-island PRIVATE packaging/windows)
+    target_compile_features(dynamic-island PRIVATE cxx_std_20)
     qt_add_resources(dynamic-island "windows_icon" PREFIX "/" BASE packaging/windows
         FILES packaging/windows/tabletka.ico)
     target_compile_definitions(dynamic-island PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -178,6 +179,18 @@ qt_add_executable(tst_audiospectrum tests/cpp/tst_audiospectrum.cpp src/spectrum
 target_include_directories(tst_audiospectrum PRIVATE src)
 target_link_libraries(tst_audiospectrum PRIVATE Qt6::Test)
 add_test(NAME cpp_audiospectrum COMMAND tst_audiospectrum)
+
+if(WIN32)
+    foreach(test_target IN ITEMS tst_notes tst_covercolor tst_history tst_calendar tst_clipboard tst_audiospectrum)
+        set_property(TARGET ${test_target} PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+    endforeach()
+    find_program(QMLTESTRUNNER qmltestrunner HINTS ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS} REQUIRED)
+    foreach(suite IN ITEMS logic pixelcat weather)
+        add_test(NAME qml_${suite} COMMAND ${QMLTESTRUNNER} -input
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_${suite}.qml")
+        set_tests_properties(qml_${suite} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    endforeach()
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The current QML suite uses the Linux desktop integrations.
