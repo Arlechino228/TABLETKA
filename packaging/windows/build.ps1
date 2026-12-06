@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$CraftRoot,
-    [Parameter(Mandatory)][string]$InnoCompiler
+    [Parameter(Mandatory)][string]$InnoCompiler,
+    [string]$Version = '1.1.0-dev.1',
+    [string]$UpdatePublicKey = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,7 +35,8 @@ $env:QML_IMPORT_PATH = $qml
 
 $build = Join-Path $root 'build/windows-x64'
 Invoke-Checked cmake @('-S', $root, '-B', $build, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
-    "-DCMAKE_CXX_COMPILER=$compiler", "-DCMAKE_PREFIX_PATH=$CraftRoot")
+    "-DCMAKE_CXX_COMPILER=$compiler", "-DCMAKE_PREFIX_PATH=$CraftRoot",
+    "-DTABLETKA_VERSION=$Version", "-DTABLETKA_UPDATE_PUBLIC_KEY=$UpdatePublicKey")
 Invoke-Checked cmake @('--build', $build, '--parallel', '4')
 Invoke-Checked ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error')
 
@@ -44,7 +47,9 @@ $scan = Join-Path $staging qml-scan
 New-Item -ItemType Directory -Path $payload, $scan | Out-Null
 $exe = Join-Path $payload 'TABLETKA.exe'
 Copy-Item "$build/dynamic-island.exe" $exe
+Copy-Item "$build/tabletka-update-helper.exe" $payload
 Copy-Item "$root/LICENSE" $payload
+Set-Content -Encoding Ascii "$payload/tabletka.portable" 'TABLETKA'
 
 # Give windeployqt the Windows QML tree without the Plasma media and mixer modules.
 Get-ChildItem "$root/qml" -File |
@@ -130,7 +135,7 @@ try {
     $env:QT_FORCE_STDERR_LOGGING = $previousLogging
 }
 
-Invoke-Checked $InnoCompiler @("/DPayload=$payload", "/DOutputPath=$staging", "$PSScriptRoot/tabletka.iss")
+Invoke-Checked $InnoCompiler @("/DPayload=$payload", "/DOutputPath=$staging", "/DVersion=$Version", "$PSScriptRoot/tabletka.iss")
 Compress-Archive -LiteralPath $payload -DestinationPath "$staging/TABLETKA-Portable-x64.zip"
 $dist = Join-Path $root 'dist/windows'
 New-Item -ItemType Directory -Force $dist | Out-Null

@@ -1,0 +1,133 @@
+name: Prepare TABLETKA update release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Semantic version without v
+        required: true
+        type: string
+      notes:
+        description: Changelog to sign and publish
+        required: true
+        type: string
+      publish:
+        description: Publish after approval in the TABLETKA release environment
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/develop-windows'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify release version, tag and public key
+        env:
+          VERSION: ${{ inputs.version }}
+          UPDATE_KEY: ${{ vars.TABLETKA_UPDATE_PUBLIC_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          version = os.environ["VERSION"]
+          assert re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(?:beta|rc|dev)(?:\.(?:0|[1-9][0-9]*))?)?", version), "Invalid release version"
+          assert re.fullmatch(r"[a-fA-F0-9]{64}", os.environ["UPDATE_KEY"]), "Set the trusted Ed25519 public key"
+          PY
+          if [[ "$PUBLISH" == true ]]; then
+            test "$(git rev-parse "refs/tags/v$VERSION^{commit}")" = "$GITHUB_SHA"
+          fi
+  windows:
+    needs: validate
+    uses: ./.github/workflows/windows-x64.yml
+    with:
+      version: ${{ inputs.version }}
+  linux:
+    needs: validate
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git cmake ninja pkgconf python openssl libarchive \
+            qt6-base qt6-declarative qt6-shadertools qt6-tools qt6-wayland \
+            kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem \
+            kirigami layer-shell-qt dbus libpulse polkit
+      - uses: actions/checkout@v4
+      - name: Build and test Linux x86_64
+        env:
+          QT_QPA_PLATFORM: offscreen
+          VERSION: ${{ inputs.version }}
+          UPDATE_KEY: ${{ vars.TABLETKA_UPDATE_PUBLIC_KEY }}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            "-DTABLETKA_VERSION=$VERSION" "-DTABLETKA_UPDATE_PUBLIC_KEY=$UPDATE_KEY"
+          cmake --build build --parallel 4
+          ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Create the Linux portable update
+        run: |
+          mkdir -p build/payload/TABLETKA dist/linux
+          cp build/dynamic-island build/tabletka-update-helper LICENSE build/payload/TABLETKA/
+          printf 'TABLETKA\n' > build/payload/TABLETKA/tabletka.portable
+          tar -C build/payload -czf dist/linux/TABLETKA-Linux-x86_64.tar.gz TABLETKA
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TABLETKA-Linux-x86_64
+          path: dist/linux/TABLETKA-Linux-x86_64.tar.gz
+          if-no-files-found: error
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/develop-windows'
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    environment: tabletka-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate the release manifest
+        env:
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          packages = {}
+          for name in ("TABLETKA-Setup-x64.exe", "TABLETKA-Portable-x64.zip", "TABLETKA-Linux-x86_64.tar.gz"):
+              path = Path("dist") / name
+              with path.open("rb") as file:
+                  packages[name] = {"size": path.stat().st_size, "sha256": hashlib.file_digest(file, "sha256").hexdigest()}
+          notes = os.environ["NOTES"]
+          document = json.dumps({"schema": 1, "version": os.environ["VERSION"], "notes": notes, "packages": packages}, ensure_ascii=False)
+          assert len(document.encode()) <= 65536
+          Path("dist/TABLETKA-update.json").write_text(document, encoding="utf-8")
+          Path("release-notes.md").write_text(notes, encoding="utf-8")
+          PY
+      - name: Sign and publish the approved release
+        env:
+          VERSION: ${{ inputs.version }}
+          PRIVATE_KEY: ${{ secrets.TABLETKA_UPDATE_PRIVATE_KEY_PEM }}
+          UPDATE_KEY: ${{ vars.TABLETKA_UPDATE_PUBLIC_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$PRIVATE_KEY" > "$key"
+          unset PRIVATE_KEY
+          actual=$(openssl pkey -in "$key" -pubout -outform DER | xxd -p -c 100)
+          test "$actual" = "302a300506032b6570032100${UPDATE_KEY,,}"
+          openssl pkeyutl -sign -rawin -inkey "$key" -in dist/TABLETKA-update.json -out dist/TABLETKA-update.sig
+          options=()
+          if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "TABLETKA $VERSION" --notes-file release-notes.md "${options[@]}"

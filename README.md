@@ -25,7 +25,7 @@ Arch Linux and Manjaro KDE are recommended.
 sudo pacman -Syu --needed base-devel git cmake ninja pkgconf \
   qt6-base qt6-declarative qt6-shadertools qt6-tools qt6-wayland \
   kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem \
-  kirigami layer-shell-qt plasma-workspace plasma-pa dbus libpulse polkit
+  kirigami layer-shell-qt plasma-workspace plasma-pa dbus libpulse polkit openssl libarchive
 ```
 
 ### 2. Clone the repository
@@ -116,6 +116,18 @@ To build both packages, open an x64 Visual Studio developer shell with Ninja and
 
 The script builds Release, runs CTest, checks startup from the staged distribution, and writes both packages to `dist/windows`. The **Windows x64 packages** workflow uploads the two files as workflow artifacts.
 
+### Application updates
+
+Open **Settings → Updates** for the current version, release notes, download progress, and update preferences. Stable follows normal releases, Beta includes beta and release candidates, and Development includes development prereleases. Switching channels does not downgrade an installed version. Automatic checking starts shortly after launch and repeats every six hours. Automatic download and installation are opt-in. Installation restarts TABLETKA.
+
+Windows Inno Setup installs keep their existing shortcuts and sign-in startup choice. Windows and Linux portable packages update in their original folder through a temporary helper. The helper keeps a copy of the previous application files until the new version renders and acknowledges startup. If installation or startup fails, it attempts to restore the previous files and restart them. User profile settings, notes and preferences stay in their existing locations. Keep the application in a dedicated writable folder. On Linux, distro packages and system-wide builds must be updated by their original installation method. The provided Linux x86_64 portable archive requires compatible system libraries such as those on the Arch Linux build runner.
+
+### Signing an update release
+
+GitHub Releases uses a detached Ed25519 signature over the JSON manifest. The manifest contains the release version, notes, and SHA-256 digest and byte size of each package. Configure `TABLETKA_UPDATE_PUBLIC_KEY` as a repository variable containing the 32-byte raw Ed25519 public key in hexadecimal. The Windows build script accepts `-UpdatePublicKey`, and CMake accepts `-DTABLETKA_UPDATE_PUBLIC_KEY=...`. Builds without a key reject release metadata and packages.
+
+Keep the PEM private key in the protected GitHub environment `tabletka-release` as `TABLETKA_UPDATE_PRIVATE_KEY_PEM`. Configure required reviewers on that environment before enabling publication. The **Prepare TABLETKA update release** workflow runs manually on `develop-windows` and builds both platform artifacts. Publishing additionally requires the publish option, an existing `v<version>` tag on the selected commit, and the protected signing key. The public key compiled into the builds must match the signing key.
+
 #### Native checks on a Windows computer
 
 - Switch between pill and notch, expand and collapse the panel, and click a window immediately behind the transparent areas and the rounded corners. Check text focus in Settings and Notes, Alt+Tab, and tray hide, show and quit.
@@ -146,6 +158,12 @@ The script builds Release, runs CTest, checks startup from the staged distributi
 
 Разработчики могут собрать оба пакета скриптом `packaging/windows/build.ps1` из x64 Developer PowerShell, указав каталог KDE Craft и путь к `ISCC.exe`. Готовые файлы появятся в `dist/windows`.
 
+### Обновления приложения
+
+Откройте **Settings → Updates**, чтобы проверить версию, посмотреть список изменений и выбрать канал Stable, Beta или Development. Автоматическая загрузка и установка включаются отдельно. Установка перезапускает TABLETKA. Если новая версия не запускается, программа обновления пытается восстановить предыдущие файлы. Настройки и заметки остаются в профиле пользователя.
+
+Для сборки без доверенного ключа установка обновлений недоступна. В Linux системные пакеты обновляются через исходный менеджер пакетов. Встроенная установка предназначена для портативной сборки в отдельном доступном для записи каталоге.
+
 ### Системные требования
 
 - Linux с KDE Plasma 6
@@ -162,7 +180,7 @@ The script builds Release, runs CTest, checks startup from the staged distributi
 sudo pacman -Syu --needed base-devel git cmake ninja pkgconf \
   qt6-base qt6-declarative qt6-shadertools qt6-tools qt6-wayland \
   kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem \
-  kirigami layer-shell-qt plasma-workspace plasma-pa dbus libpulse polkit
+  kirigami layer-shell-qt plasma-workspace plasma-pa dbus libpulse polkit openssl libarchive
 ```
 
 ### 2. Скачивание проекта

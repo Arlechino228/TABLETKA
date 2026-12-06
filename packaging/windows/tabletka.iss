@@ -1,7 +1,7 @@
 ﻿[Setup]
 AppId=TABLETKA
 AppName=TABLETKA
-AppVersion=1.0
+AppVersion={#Version}
 DefaultDirName={localappdata}\Programs\TABLETKA
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -33,19 +33,25 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
 Name: "autostart"; Description: "{cm:StartWithWindows}"; Flags: unchecked
 
 [Files]
-Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Payload}\*"; DestDir: "{app}"; Excludes: "tabletka.portable"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Payload}\tabletka.portable"; DestDir: "{app}"; DestName: "tabletka.inno"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\TABLETKA"; Filename: "{app}\TABLETKA.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\TABLETKA"; Filename: "{app}\TABLETKA.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\TABLETKA"; Filename: "{app}\TABLETKA.exe"; WorkingDir: "{app}"; Check: not IsUpdater
+Name: "{autodesktop}\TABLETKA"; Filename: "{app}\TABLETKA.exe"; WorkingDir: "{app}"; Tasks: desktopicon; Check: not IsUpdater
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "TABLETKA"; ValueData: """{app}\TABLETKA.exe"""; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "TABLETKA"; ValueData: """{app}\TABLETKA.exe"""; Tasks: autostart; Check: not IsUpdater
 
 [Run]
 Filename: "{app}\TABLETKA.exe"; Description: "{cm:LaunchProgram,TABLETKA}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function IsUpdater: Boolean;
+begin
+  Result := ExpandConstant('{param:TABLETKAUPDATE|0}') = '1';
+end;
+
 procedure RemoveInstalledStartupEntry;
 var
   Command: String;
@@ -59,7 +65,7 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if (CurStep = ssPostInstall) and not WizardIsTaskSelected('autostart') then
+  if (CurStep = ssPostInstall) and not IsUpdater and not WizardIsTaskSelected('autostart') then
     RemoveInstalledStartupEntry;
 end;
 

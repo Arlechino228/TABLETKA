@@ -216,11 +216,13 @@ int main(int argc, char **argv)
     const bool installer = mode == QStringLiteral("inno");
     QVariantMap uninstallValues;
 #ifdef Q_OS_WIN
-    QSettings uninstall(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TABLETKA_is1"),
-                        QSettings::Registry64Format);
+    const auto registration = QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TABLETKA_is1");
     if (installer) {
+        QSettings uninstall(registration, QSettings::Registry64Format);
         for (const auto &key : uninstall.allKeys())
             uninstallValues.insert(key, uninstall.value(key));
+        if (uninstall.status() != QSettings::NoError || uninstallValues.isEmpty())
+            return fail();
     }
 #endif
     bool applied = false;
@@ -279,10 +281,18 @@ int main(int argc, char **argv)
     }
 #ifdef Q_OS_WIN
     if (installer) {
-        uninstall.clear();
+        QSettings uninstall(registration, QSettings::Registry64Format);
+        for (const auto &key : uninstall.allKeys()) {
+            if (!uninstallValues.contains(key))
+                uninstall.remove(key);
+        }
         for (auto it = uninstallValues.cbegin(); it != uninstallValues.cend(); ++it)
             uninstall.setValue(it.key(), it.value());
         uninstall.sync();
+        if (uninstall.status() != QSettings::NoError) {
+            transaction.setAutoRemove(false);
+            return fail();
+        }
     }
 #endif
     saveResult(result, "rolled-back");
