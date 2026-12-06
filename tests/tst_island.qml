@@ -1,4 +1,6 @@
 import QtQuick
+import QtCore
+import "../qml/characters.js" as C
 import QtTest
 import "../qml"
 import "../qml/logic.js" as L
@@ -232,17 +234,88 @@ Item {
             verify(!weather.running)
         }
 
+        Component {
+            id: integratedPrefs
+            Prefs { location: "file://" + StandardPaths.writableLocation(StandardPaths.TempLocation)
+                               + "/tabletka-integrated-" + Date.now() + ".conf" }
+        }
+
+        function test_integrated_settings_back_escape_and_hover() {
+            const { island } = make(null)
+            island.settingsPrefs = createTemporaryObject(integratedPrefs, stage)
+            island.collapseDelay = 20
+            island.open = true
+            mouseMove(island, 75, 35)
+            const button = findChild(island, "settingsButton")
+            tryVerify(() => button && button.visible)
+            mouseClick(button)
+            const loader = findChild(island, "integratedSettings")
+            tryVerify(() => island.settingsOpen && loader.item && island.wantsKeyboard)
+            mouseMove(stage, 1090, 510)
+            wait(90)
+            verify(island.open && island.settingsOpen)
+            mouseClick(findChild(loader.item, "settingsBack"))
+            verify(!island.settingsOpen && island.open)
+            island.showSettings()
+            tryVerify(() => loader.item !== null)
+            findChild(loader.item, "settingsSearch").forceActiveFocus()
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !island.settingsOpen && !island.open && !island.wantsKeyboard)
+            island.openOnHover = true
+            mouseMove(stage, 1090, 510)
+            mouseMove(island, 30, 12)
+            tryVerify(() => island.open && !island.settingsOpen)
+        }
+
+        function test_character_roster_reacts_and_wears_accessories() {
+            const { island } = make({ hours: [] })
+            const prefs = createTemporaryObject(integratedPrefs, stage)
+            island.character = prefs.character
+            island.weatherEffects = prefs.weather
+            island.desktopCursorAvailable = true
+            island.desktopCursor = Qt.point(930, 300)
+            island.sound = { outputLevel: 0.6 }
+            const face = findChild(island, "islandCharacter")
+            const outfit = findChild(face, "characterOutfit")
+            tryVerify(() => island.musicMotion > 0)
+            for (const entry of C.gallery.filter(item => item.key !== "eyes")) {
+                prefs.character.style = entry.key
+                verify(face.visible)
+                compare(face.profile.name, entry.name)
+                verify(face.gaze.x > 0 && face.beat > 0)
+                island.reactToNotification()
+                compare(face.reaction, "surprised")
+                island.charging = true
+                verify(face.charging)
+                island.userIdle = true
+                verify(face.asleep && !face.canBlink)
+                island.userIdle = false
+                island.weather = { code: 80, temperature: 7, hours: [] }
+                verify(outfit.visible)
+                compare(outfit.kind, "rain")
+                island.weather = { code: 86, temperature: -2, hours: [] }
+                compare(outfit.kind, "snow")
+                island.weather = { code: 3, temperature: 1, hours: [] }
+                verify(!outfit.visible)
+                island.charging = false
+            }
+            prefs.character.style = "camera"
+            const look = findChild(face, "characterLook")
+            const lens = findChild(face, "characterLens")
+            verify(lens.visible)
+            tryVerify(() => look.x > face.profile.gaze[0])
+        }
+
         function test_settings_button() {
             const { island } = make()
-            let asked = 0
-            island.settingsRequested.connect(() => asked++)
+            island.settingsPrefs = createTemporaryObject(integratedPrefs, stage)
             mouseMove(island, 10, 10)
             mouseClick(island, 10, 10)
             tryCompare(island, "open", true)
             tryCompare(island, "height", island.size.h)
             mouseClick(findChild(island, "settingsButton"))
-            compare(asked, 1)
-            compare(island.open, false)
+            verify(island.open && island.settingsOpen)
+            verify(findChild(island, "integratedSettings").item !== null)
         }
 
         function test_idle_shows_clock_and_weather() {
@@ -481,7 +554,11 @@ Item {
         function test_effects_follow_the_animated_edge() {
             const { island } = make({})
             island.audioBands = Array(40).fill(.49)
-            island.weather = { code: 61, temperature: 8 }
+            island.weather = { code: 61, temperature: 8, hours: [] }
+            island.character = { enabled: true, style: "eyes", sensitivity: 100, weather: true,
+                                 eyeSize: 11, spacing: 6, color: "#ffffff", speed: 100 }
+            island.desktopCursorAvailable = true
+            island.desktopCursor = Qt.point(950, 380)
             island.weatherEffects = { effects: true, rainEffect: true, snowEffect: true }
             const effect = findChild(island, "pillWeather")
             const musicEdge = findChild(effect, "musicEdge")
@@ -489,17 +566,50 @@ Item {
             tryVerify(() => musicEdge.visible)
             verify(musicEdge.barCount > 0 && musicEdge.barCount <= 40)
             compare(musicEdge.y, island.height - musicEdge.overlap)
-            const drop = findChild(effect, "edgeParticle-0")
+            const particles = findChild(effect, "edgePrecipitation")
+            const snowbank = findChild(effect, "snowbank")
+            const drop = findChild(effect, "rainParticle-0")
+            const snow = findChild(effect, "snowParticle-0")
+            const outfit = findChild(island, "characterWeather")
+            const eyes = findChild(island, "characterEyes")
+            tryVerify(() => drop.visible)
             verify(drop.source.toString().endsWith("raindrop.svg"))
+            verify(!snowbank.visible && outfit.visible && eyes.wet)
+            compare(outfit.parent, eyes)
+
             island.pill = true
             island.barHeight = 42
             tryCompare(island, "height", 42)
             tryCompare(island, "pillAmount", 1)
             compare(musicEdge.y, island.height - musicEdge.overlap)
-            island.weather = { code: 71, temperature: -2 }
-            tryVerify(() => findChild(effect, "edgeParticle-0").source.toString().endsWith("snowflake.svg"))
-            const snow = findChild(effect, "edgeParticle-0")
-            verify(snow.width >= 3 && snow.width <= 7)
+            compare(particles.y, island.height)
+            island.weather = { code: 3, temperature: -2, snow: 0.15, hours: [] }
+            verify(snow.visible && snowbank.visible && !drop.visible)
+            verify(snow.source.toString().endsWith("snowflake.svg"))
+            verify(snow.width >= 4 && snow.width <= 9)
+            verify(musicEdge.visible && outfit.visible && eyes.snowy && eyes.gaze.x !== 0)
+            compare(outfit.kind, "snow")
+
+            island.open = true
+            tryVerify(() => island.height > island.barHeight + 20)
+            verify(!effect.running)
+            tryVerify(() => !particles.visible && !outfit.visible)
+            island.open = false
+            tryCompare(island, "height", island.barHeight)
+            tryVerify(() => musicEdge.visible && outfit.visible && snow.visible)
+            compare(findChild(effect, "snowParticle-0"), snow)
+            compare(particles.y, island.height)
+
+            for (const code of [0, 3]) {
+                island.weather = { code: code, temperature: -2, precipitationChance: 100 }
+                verify(!outfit.visible && !effect.running && !particles.visible)
+                verify(!eyes.snowy && !eyes.wet && musicEdge.visible)
+            }
+            island.weather = { code: 3, temperature: 4, showers: 0.2 }
+            tryVerify(() => drop.visible)
+            compare(findChild(effect, "rainParticle-0"), drop)
+            compare(outfit.kind, "rain")
+            verify(eyes.wet)
             island.player = null
             verify(!effect.musicActive)
             tryVerify(() => !musicEdge.visible)

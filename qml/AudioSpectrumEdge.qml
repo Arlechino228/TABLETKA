@@ -5,6 +5,9 @@ Item {
     property bool active: false
     property var bands: []
     property color tint
+    property real strength: 1
+    property real barHeight: 19
+    property real thickness: 3
     // Top half-pixel overlaps the pill to keep the bars attached at fractional scaling.
     readonly property real overlap: 0.75
     readonly property int barCount: Math.min(40, Math.floor(width / 4))
@@ -12,7 +15,7 @@ Item {
     property real reveal: active && bands.length > 0 ? 1 : 0
     readonly property bool showing: reveal > .001
     visible: showing
-    height: 19
+    height: barHeight
 
     function updateBands() {
         if (active && bands.length > 0)
@@ -45,13 +48,13 @@ Item {
             }
             x: (index + .5) * pitch - width / 2
             y: 0
-            width: Math.min(3.2, pitch - 1.4)
-            height: edge.overlap + edge.reveal * (2 + 16 * smoothedLevel)
-            visible: smoothedLevel > .025
+            width: Math.max(0, Math.min(edge.thickness + 0.2, pitch - 1.4))
+            height: edge.overlap + edge.reveal * (2 + (edge.barHeight - 3) * Math.min(1, smoothedLevel * edge.strength))
+            visible: smoothedLevel * edge.strength > .025
             bottomLeftRadius: .8
             bottomRightRadius: .8
             color: edge.tint
-            opacity: Math.min(1, smoothedLevel * 4) * .9
+            opacity: Math.min(1, smoothedLevel * edge.strength * 4) * .9
         }
     }
 }

@@ -32,8 +32,10 @@ QtObject {
     property real high: NaN
     property real low: NaN
     property real feelsLike: NaN
+    property real precipitation: NaN
     property real precipitationChance: NaN
     property real rain: NaN
+    property real showers: NaN
     property real snow: NaN
     property real wind: NaN
     property real humidity: NaN
@@ -93,7 +95,7 @@ QtObject {
 
     function loadForecast(lat, lon, place, request) {
         const url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
-                  + "&current=temperature_2m,apparent_temperature,weather_code,rain,snowfall,wind_speed_10m,relative_humidity_2m"
+                  + "&current=temperature_2m,apparent_temperature,weather_code,precipitation,rain,showers,snowfall,wind_speed_10m,relative_humidity_2m"
                   + "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset"
                   + "&timezone=auto&forecast_days=7&hourly=temperature_2m,weather_code,precipitation_probability"
                   + (fahrenheit ? "&temperature_unit=fahrenheit" : "")
@@ -105,7 +107,7 @@ QtObject {
                 return
             }
             temperature = Math.round(measurement(data.current.temperature_2m))
-            code = data.current.weather_code
+            code = Number.isInteger(data.current.weather_code) ? data.current.weather_code : -1
             high = Math.round(measurement(data.daily.temperature_2m_max?.[0]))
             low = Math.round(measurement(data.daily.temperature_2m_min?.[0]))
             const hourly = data.hourly || {}
@@ -119,7 +121,9 @@ QtObject {
             })
             hours = detailedHours.slice(0, 5).map(hour => ({hour: hour.hour, temperature: hour.temperature}))
             feelsLike = measurement(data.current.apparent_temperature)
+            precipitation = measurement(data.current.precipitation)
             rain = measurement(data.current.rain)
+            showers = measurement(data.current.showers)
             snow = measurement(data.current.snowfall)
             wind = measurement(data.current.wind_speed_10m)
             humidity = measurement(data.current.relative_humidity_2m)
@@ -153,7 +157,7 @@ QtObject {
     }
 
     property Timer refresher: Timer {
-        interval: 30 * 60 * 1000
+        interval: 15 * 60 * 1000
         repeat: true
         triggeredOnStart: true
         running: source.autoRefresh

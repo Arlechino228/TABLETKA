@@ -84,6 +84,40 @@ TestCase {
         compare(W.describe(1234).text, "")
     }
 
+    function test_current_precipitation() {
+        const source = createTemporaryObject(sourceComp, tc)
+        function update(current) {
+            source.fetch = (url, done) => {
+                if (url.includes("geojs")) {
+                    done(null, geo)
+                    return
+                }
+                verify(url.includes("&current=") && url.includes(",precipitation,rain,showers,snowfall,"))
+                // The daily code must never drive the current effect.
+                done(null, { current: current, daily: { weather_code: [75] } })
+            }
+            source.refresh()
+            verify(source.ok)
+            return W.effectKind(source)
+        }
+        for (const code of [71, 73, 75, 77, 85, 86]) {
+            compare(W.describe(code).text, "Snow")
+            compare(update({ weather_code: code, snowfall: 0 }), "snow")
+        }
+        compare(update({ weather_code: 3, snowfall: 0.1, rain: 0.2 }), "snow")
+        compare(update({ weather_code: 3, showers: 0.2 }), "rain")
+        compare(update({ weather_code: 95, precipitation: 0.2, snowfall: 0 }), "rain")
+        compare(source.precipitation, 0.2)
+        compare(update({ weather_code: 95, precipitation: 0, snowfall: 0 }), "")
+        compare(update({ weather_code: 0, temperature_2m: -5, precipitation: 0 }), "")
+        compare(update({ weather_code: 2, temperature_2m: -2.5, precipitation: 0,
+                         rain: 0, showers: 0, snowfall: 0 }), "")
+        compare(update({ weather_code: 80, rain: 0, showers: 0 }), "rain")
+        compare(update({ weather_code: 3, snowfall: 0, rain: 0, showers: 0 }), "")
+        compare(update({ weather_code: null }), "")
+        compare(source.code, -1)
+    }
+
     function test_weather_parses() {
         const source = createTemporaryObject(sourceComp, tc)
         source.refresh()

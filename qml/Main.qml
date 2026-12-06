@@ -44,18 +44,6 @@ Window {
 
     BlurSettings { id: blurSettings }
 
-    SettingsWindow {
-        id: settingsWindow
-        prefs: prefs
-        calendar: calendarSource
-        appConfig: AppConfig
-        blur: blurSettings
-        onTourRequested: {
-            settingsWindow.close()
-            island.startTour()
-        }
-    }
-
     MprisPlayers { id: mpris }
 
     SoundSource {
@@ -335,11 +323,12 @@ Window {
         id: island
         anchors.horizontalCenter: parent.horizontalCenter
         // The pill floats a little below the screen edge.
-        y: 6 * island.pillAmount
+        y: prefs.shape.topGap < 0 ? 6 * island.pillAmount : Math.max(0, Math.min(72, prefs.shape.topGap))
         pill: prefs.style.look === "pill"
         compactLayout: prefs.style.compactLayout
-        maxExpandedHeight: root.height - 6 - 8
+        maxExpandedHeight: Math.max(0, root.height - y - 8)
         maxExpandedWidth: root.width - 24
+        maxCompactWidth: Math.max(0, root.width - 16)
         palette.accent: prefs.style.accent
         player: source.player
         playerChoices: source.choices
@@ -403,13 +392,27 @@ Window {
         extraTool: prefs.panel.extraTool
         onExtraToolChanged: prefs.panel.extraTool = extraTool
         focus: true
-        onWantsKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard)
-        onOpenedByKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard)
-        barHeight: prefs.shape.height
-        idleWidth: prefs.shape.idleWidth
-        compactWidth: prefs.shape.compactWidth
-        cornerRadius: prefs.shape.radius
-        earSize: prefs.shape.ears
+        onWantsKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
+        onOpenedByKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
+        barHeight: Math.max(24, Math.min(64, prefs.shape.height))
+        idleWidth: Math.max(100, Math.min(320, prefs.shape.idleWidth))
+        compactWidth: Math.max(160, Math.min(560, prefs.shape.compactWidth))
+        musicWidth: Math.max(0, Math.min(660, prefs.shape.musicWidth))
+        musicHeight: prefs.shape.musicHeight > 0 ? Math.max(24, Math.min(64, prefs.shape.musicHeight)) : 0
+        expandedWidth: Math.max(580, Math.min(860, prefs.shape.panelWidth))
+        expandedHeight: Math.max(420, Math.min(720, prefs.shape.panelHeight || 580))
+        customExpandedHeight: prefs.shape.panelHeight > 0
+        cornerRadius: Math.max(0, Math.min(barHeight / 2, prefs.shape.radius))
+        earSize: Math.max(0, Math.min(16, prefs.shape.ears))
+        itemSpacing: Math.max(3, Math.min(20, prefs.shape.spacing))
+        iconSize: Math.max(10, Math.min(24, prefs.shape.iconSize))
+        textSize: Math.max(9, Math.min(20, prefs.shape.textSize))
+        openingDelay: Math.max(0, Math.min(1500, prefs.behaviour.openingDelay))
+        expandDuration: Math.max(0, Math.min(800, prefs.behaviour.expandDuration))
+        shrinkDuration: Math.max(0, Math.min(800, prefs.behaviour.shrinkDuration))
+        hoverSensitivity: Math.max(10, Math.min(100, prefs.behaviour.hoverSensitivity))
+        motionIntensity: Math.max(0, Math.min(150, prefs.behaviour.motionIntensity))
+        edgeEffects: prefs.effects
         cycleInterval: prefs.behaviour.cycleSeconds * 1000
         swipeHold: prefs.behaviour.swipeHoldSeconds * 1000
         openOnHover: prefs.behaviour.openOnHover
@@ -417,8 +420,15 @@ Window {
         weatherEffects: prefs.weather
         collapseDelay: prefs.behaviour.collapseDelay
         keepWhileInteracting: prefs.behaviour.keepWhileInteracting
-        keepSettingsExpanded: prefs.behaviour.keepWhileInteracting
-        settingsInteraction: settingsWindow.visible
+        settingsPrefs: prefs
+        settingsCalendar: calendarSource
+        settingsAppConfig: AppConfig
+        settingsBlur: blurSettings
+        onSettingsOpenChanged: {
+            InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
+            if (settingsOpen)
+                Qt.callLater(() => { if (island.settingsOpen) root.requestActivate() })
+        }
         desktopCursorAvailable: fullScreen.cursorAvailable
         // Layer shell centers the top-anchored window on its output.
         desktopCursor: Qt.point(fullScreen.cursor.x - Screen.virtualX - (Screen.width - root.width) / 2,
@@ -441,7 +451,6 @@ Window {
         idleAnimation: prefs.idle.animation || "builtin:aurora"
         animateOnHoverOnly: prefs.idle.animateOnHoverOnly
         userIdle: SystemStatus.userIdle
-        onSettingsRequested: root.showSettings()
         onTourFinished: prefs.behaviour.tourSeen = true
         dnd: SystemStatus.dnd
         onMenuAction: key => {
@@ -457,7 +466,7 @@ Window {
             } else if (key === "show") {
                 island.hiddenByUser = false
             } else if (key === "settings") {
-                root.showSettings()
+                island.showSettings()
             }
         }
         onPressedForTrace: root.traceStep("click")
@@ -497,11 +506,6 @@ Window {
         onTriggered: WindowActivator.activate(entry, WindowActivator.originHint(origin))
     }
 
-    function showSettings() {
-        settingsWindow.show()
-        settingsWindow.raise()
-        settingsWindow.requestActivate()
-    }
     // "Pause notifications for 1 hour" and "Hide for 1 hour" from the pill's menu.
     Timer {
         id: dndHour

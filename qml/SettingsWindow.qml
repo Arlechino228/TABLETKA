@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Layouts
-import QtQuick.Dialogs
+import Qt.labs.folderlistmodel
+import "characters.js" as C
 import QtCore
 import org.kde.kirigami as Kirigami
 import "logic.js" as L
 
-QQC.ApplicationWindow {
+FocusScope {
     id: win
 
     required property var prefs
@@ -17,13 +18,31 @@ QQC.ApplicationWindow {
     property var blur: null
     signal tourRequested()
 
-    title: "TABLETKA Settings"
-    width: 760
-    height: 600
-    minimumWidth: 620
-    minimumHeight: 400
-    // The island is a layer-shell surface, which can't parent a normal window.
-    transientParent: null
+    signal backRequested()
+    signal closeRequested()
+    property string weatherKind: ""
+    property real weatherTemperature: NaN
+    property var audioBands: []
+    property bool audioPlaying: false
+    readonly property bool effectsPreviewVisible: visible && effectsSample.visible && effectsSample.drawCharacter
+    readonly property alias contentItem: shell
+    focus: true
+    Keys.onEscapePressed: win.closeRequested()
+
+    Kirigami.Theme.inherit: false
+    Kirigami.Theme.colorSet: Kirigami.Theme.Window
+    Kirigami.Theme.backgroundColor: "#121214"
+    Kirigami.Theme.textColor: "#f4f4f6"
+    Kirigami.Theme.highlightColor: prefs.style.accent
+    palette.window: "#080809"
+    palette.windowText: "#f4f4f6"
+    palette.text: "#f4f4f6"
+    palette.base: "#232326"
+    palette.alternateBase: "#303034"
+    palette.button: "#252528"
+    palette.buttonText: "#f4f4f6"
+    palette.accent: prefs.style.accent
+    palette.highlight: prefs.style.accent
 
     readonly property var calendarUrls: L.toList(prefs.calendar.icsUrls)
     readonly property var disabledUrls: L.toList(prefs.calendar.disabled)
@@ -89,103 +108,172 @@ QQC.ApplicationWindow {
         })
     }
     readonly property var pages: [
-            { label: "Appearance", icon: "preferences-desktop-theme-global" },
-            { label: "Behaviour", icon: "preferences-system-windows-behavior" },
-            { label: "Alerts", icon: "preferences-desktop-notification" },
-            { label: "When idle", icon: "preferences-desktop-screensaver" },
-            { label: "Calendar", icon: "view-calendar" },
-            { label: "Weather", icon: "weather-few-clouds" },
-            { label: "General", icon: "preferences-system" },
-            { label: "Character", icon: "face-smile" },
-            { label: "Effects", icon: "preferences-desktop-effects" }
+            { label: "Appearance", shortLabel: "Ap", icon: "preferences-desktop-theme-global" },
+            { label: "Behaviour", shortLabel: "Be", icon: "preferences-system-windows-behavior" },
+            { label: "Alerts", shortLabel: "Al", icon: "preferences-desktop-notification" },
+            { label: "Idle", shortLabel: "Id", icon: "preferences-desktop-screensaver" },
+            { label: "Calendar", shortLabel: "Ca", icon: "view-calendar" },
+            { label: "Weather", shortLabel: "We", icon: "weather-few-clouds" },
+            { label: "Character", shortLabel: "Ch", icon: "face-smile" },
+            { label: "Effects", shortLabel: "Ef", icon: "preferences-desktop-effects" },
+            { label: "General", shortLabel: "Ge", icon: "preferences-system" }
     ]
 
-    RowLayout {
+    Rectangle {
+        id: shell
         anchors.fill: parent
-        spacing: 0
+        color: "#09090a"
+        radius: 16
+        clip: true
 
-        // One page per topic, so no single page turns into a long scroll.
         ColumnLayout {
-            Layout.fillHeight: true
-            Layout.preferredWidth: 190
-            Layout.maximumWidth: 190
-            spacing: 0
-        Kirigami.SearchField {
-            id: search
-            objectName: "settingsSearch"
-            Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.smallSpacing
-            placeholderText: "Search settings"
-            text: win.query
-            onTextChanged: win.query = text
-            Keys.onReturnPressed: if (win.results.length) win.reveal(win.results[0])
-            Keys.onEscapePressed: win.query = ""
-        }
-        QQC.Label {
-            objectName: "searchEmpty"
-            visible: win.query.trim().length >= 2 && win.results.length === 0
-            Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.largeSpacing
-            text: "Nothing matches."
-            opacity: 0.7
-            wrapMode: Text.WordWrap
-        }
-        QQC.ScrollView {
-            visible: win.results.length > 0
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            ListView {
-                objectName: "searchResults"
-                model: win.results
-                delegate: QQC.ItemDelegate {
-                    required property var modelData
-                    required property int index
-                    objectName: "searchResult" + index
-                    width: ListView.view.width
-                    contentItem: Column {
-                        QQC.Label {
-                            width: parent.width
-                            text: modelData.label
-                            elide: Text.ElideRight
-                        }
-                        QQC.Label {
-                            width: parent.width
-                            text: modelData.pageTitle
-                            font: Kirigami.Theme.smallFont
-                            opacity: 0.7
+            anchors.fill: parent
+            anchors.margins: 10
+            spacing: 9
+
+            RowLayout {
+                Layout.fillWidth: true
+                PillButton {
+                    objectName: "settingsBack"
+                    text: qsTr("Back")
+                    icon.name: "go-previous"
+                    onClicked: win.backRequested()
+                }
+                QQC.Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Settings")
+                    font.pixelSize: 17
+                    font.weight: Font.DemiBold
+                }
+                Kirigami.SearchField {
+                    id: search
+                    objectName: "settingsSearch"
+                    Layout.preferredWidth: Math.min(290, shell.width * 0.45)
+                    placeholderText: qsTr("Search settings")
+                    text: win.query
+                    background: Rectangle {
+                        radius: height / 2
+                        color: "#222225"
+                        border.width: search.activeFocus ? 1 : 0
+                        border.color: win.prefs.style.accent
+                    }
+                    onTextChanged: win.query = text
+                    Keys.onReturnPressed: if (win.results.length) win.reveal(win.results[0])
+                    Keys.onEscapePressed: win.closeRequested()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 8
+
+                Rectangle {
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: shell.width < 530 ? 42 : 124
+                    color: "#171719"
+                    radius: 12
+                    Column {
+                        id: nav
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        spacing: 2
+                        Repeater {
+                            model: win.pages
+                            PillButton {
+                                required property var modelData
+                                required property int index
+                                width: nav.width
+                                height: Math.max(20, Math.min(37, (nav.height - 16) / win.pages.length))
+                                text: nav.width > 70 ? modelData.label : modelData.shortLabel
+                                Accessible.name: modelData.label
+                                QQC.ToolTip.visible: hovered && nav.width <= 70
+                                QQC.ToolTip.text: modelData.label
+                                icon.name: nav.width > 70 ? modelData.icon : ""
+                                primary: win.page === index && win.query.trim().length < 2
+                                quiet: true
+                                onClicked: { win.query = ""; win.page = index }
+                            }
                         }
                     }
-                    onClicked: win.reveal(modelData)
                 }
-            }
-        }
-        QQC.ScrollView {
-            visible: win.query.trim().length < 2
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            ListView {
-                topMargin: Kirigami.Units.smallSpacing
-                model: win.pages
-                delegate: QQC.ItemDelegate {
-                    required property var modelData
-                    required property int index
-                    width: ListView.view.width
-                    text: modelData.label
-                    icon.name: modelData.icon
-                    highlighted: win.page === index
-                    onClicked: win.page = index
-                }
-            }
-        }
-        }
-        Kirigami.Separator { Layout.fillHeight: true }
-        StackLayout {
-            id: stack
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            currentIndex: win.page
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    color: "#18181b"
+                    radius: 12
+                    clip: true
+
+                    QQC.Label {
+                        objectName: "searchEmpty"
+                        anchors.centerIn: parent
+                        visible: win.query.trim().length >= 2 && win.results.length === 0
+                        text: qsTr("Nothing matches.")
+                    }
+                    ListView {
+                        objectName: "searchResults"
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        visible: win.query.trim().length >= 2 && win.results.length > 0
+                        clip: true
+                        model: win.results
+                        QQC.ScrollBar.vertical: QQC.ScrollBar {}
+                        delegate: QQC.ItemDelegate {
+                            required property var modelData
+                            required property int index
+                            objectName: "searchResult" + index
+                            width: ListView.view.width - 8
+                            contentItem: Column {
+                                QQC.Label {
+                                    width: parent.width
+                                    text: modelData.label
+                                    wrapMode: Text.Wrap
+                                }
+                                QQC.Label {
+                                    text: modelData.pageTitle
+                                    opacity: 0.7
+                                }
+                            }
+                            onClicked: win.reveal(modelData)
+                        }
+                    }
+
+                    StackLayout {
+                        id: stack
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        visible: win.query.trim().length < 2
+                        currentIndex: win.page
             Page {
+                id: appearancePage
                 title: "Appearance"
+                Rectangle {
+                    id: appearancePreview
+                    Layout.fillWidth: true
+                    implicitHeight: Math.max(82, win.prefs.shape.height + (win.prefs.shape.musicHeight || win.prefs.shape.height) + 22)
+                    radius: 11
+                    color: "#222225"
+                    Column {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        width: parent.width
+                        MiniPill {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            style: win.prefs.character.style
+                            responsive: true
+                            drawCharacter: appearancePage.inViewport(appearancePreview.y, appearancePreview.height)
+                        }
+                        MiniPill {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            style: win.prefs.character.style
+                            responsive: true
+                            drawCharacter: appearancePage.inViewport(appearancePreview.y, appearancePreview.height)
+                            music: true
+                        }
+                    }
+                }
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
                     QQC.ButtonGroup { id: lookGroup }
@@ -213,7 +301,8 @@ QQC.ApplicationWindow {
                         selectedKey: win.prefs.style.compactLayout
                         onSelected: key => win.prefs.style.compactLayout = key
                     }
-                    RowLayout {
+                    Flow {
+                        Layout.fillWidth: true
                         Kirigami.FormData.label: "Accent colour:"
                         spacing: 8
                         Repeater {
@@ -234,11 +323,12 @@ QQC.ApplicationWindow {
                                 }
                             }
                         }
-                        PillButton {
-                            text: "Custom…"
-                            icon.name: "color-picker"
-                            onClicked: accentDialog.open()
-                        }
+
+                    }
+                    ColourField {
+                        Kirigami.FormData.label: qsTr("Custom accent")
+                        value: win.prefs.style.accent
+                        onEdited: color => win.prefs.style.accent = color
                     }
                     QQC.CheckBox {
                         objectName: "coverTint"
@@ -255,7 +345,8 @@ QQC.ApplicationWindow {
                         currentIndex: Math.max(0, model.findIndex(m => m.key === win.prefs.style.theme))
                         onActivated: win.prefs.style.theme = currentValue
                     }
-                    RowLayout {
+                    Flow {
+                        Layout.fillWidth: true
                         Kirigami.FormData.label: "Island colour:"
                         spacing: 8
                         Repeater {
@@ -293,18 +384,12 @@ QQC.ApplicationWindow {
                                 }
                             }
                         }
-                        PillButton {
-                            objectName: "islandColorCustom"
-                            text: "Custom…"
-                            icon.name: "color-picker"
-                            onClicked: islandColorDialog.open()
-                        }
+
                     }
-                    ColorDialog {
-                        id: islandColorDialog
-                        title: "Choose the island's colour"
-                        selectedColor: win.prefs.style.color || "#000000"
-                        onAccepted: win.prefs.style.color = selectedColor.toString().slice(0, 7)
+                    ColourField {
+                        Kirigami.FormData.label: qsTr("Custom pill colour")
+                        value: win.prefs.style.color
+                        onEdited: color => win.prefs.style.color = color
                     }
                     SliderRow {
                         objectName: "islandOpacity"
@@ -350,16 +435,72 @@ QQC.ApplicationWindow {
                         checked: win.prefs.style.liveBars
                         onToggled: win.prefs.style.liveBars = checked
                     }
-                    ColorDialog {
-                        id: accentDialog
-                        title: "Choose an accent colour"
-                        selectedColor: win.prefs.style.accent
-                        onAccepted: win.prefs.style.accent = selectedColor.toString()
-                    }
                     Item { Kirigami.FormData.isSection: true }
+                    Presets {
+                        Kirigami.FormData.label: qsTr("Size preset")
+                        options: ["Compact", "Standard", "Large"]
+                        selectedIndex: win.sizePreset
+                        onChosen: index => win.applyPreset(win.prefs.shape, win.sizeProfiles[index])
+                    }
+                    SliderRow {
+                        objectName: "musicWidth"
+                        Kirigami.FormData.label: qsTr("Music pill width")
+                        from: 0; to: 660; suffix: " px"
+                        value: win.prefs.shape.musicWidth
+                        onMoved: v => win.prefs.shape.musicWidth = v
+                    }
+                    SliderRow {
+                        objectName: "musicHeight"
+                        Kirigami.FormData.label: qsTr("Music pill height")
+                        from: 24; to: 64; suffix: " px"
+                        value: win.prefs.shape.musicHeight || win.prefs.shape.height
+                        onMoved: v => win.prefs.shape.musicHeight = v
+                    }
+                    SliderRow {
+                        objectName: "panelWidth"
+                        Kirigami.FormData.label: qsTr("Expanded panel width")
+                        from: 580; to: 860; suffix: " px"
+                        value: win.prefs.shape.panelWidth
+                        onMoved: v => win.prefs.shape.panelWidth = v
+                    }
+                    SliderRow {
+                        objectName: "panelHeight"
+                        Kirigami.FormData.label: qsTr("Expanded panel height")
+                        from: 420; to: 720; suffix: " px"
+                        value: win.prefs.shape.panelHeight || 580
+                        onMoved: v => win.prefs.shape.panelHeight = v
+                    }
+                    SliderRow {
+                        objectName: "topGap"
+                        Kirigami.FormData.label: qsTr("Distance from top")
+                        from: 0; to: 72; suffix: " px"
+                        value: win.prefs.shape.topGap >= 0 ? win.prefs.shape.topGap : win.prefs.style.look === "pill" ? 6 : 0
+                        onMoved: v => win.prefs.shape.topGap = v
+                    }
+                    SliderRow {
+                        objectName: "spacing"
+                        Kirigami.FormData.label: qsTr("Element spacing")
+                        from: 3; to: 20; suffix: " px"
+                        value: win.prefs.shape.spacing
+                        onMoved: v => win.prefs.shape.spacing = v
+                    }
+                    SliderRow {
+                        objectName: "iconSize"
+                        Kirigami.FormData.label: qsTr("Icon size")
+                        from: 10; to: 24; suffix: " px"
+                        value: win.prefs.shape.iconSize
+                        onMoved: v => win.prefs.shape.iconSize = v
+                    }
+                    SliderRow {
+                        objectName: "textSize"
+                        Kirigami.FormData.label: qsTr("Text size")
+                        from: 9; to: 20; suffix: " px"
+                        value: win.prefs.shape.textSize
+                        onMoved: v => win.prefs.shape.textSize = v
+                    }
                     SliderRow {
                         Kirigami.FormData.label: "Height:"
-                        from: 24; to: 48; suffix: " px"
+                        from: 24; to: 64; suffix: " px"
                         value: win.prefs.shape.height
                         onMoved: v => win.prefs.shape.height = v
                     }
@@ -371,7 +512,7 @@ QQC.ApplicationWindow {
                     }
                     SliderRow {
                         Kirigami.FormData.label: "Width with music or timer:"
-                        from: 160; to: 420; suffix: " px"
+                        from: 160; to: 560; suffix: " px"
                         value: win.prefs.shape.compactWidth
                         onMoved: v => win.prefs.shape.compactWidth = v
                     }
@@ -403,13 +544,97 @@ QQC.ApplicationWindow {
                 }
             }
             Page {
+                id: behaviourPage
                 title: "Behaviour"
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 89
+                    radius: 11
+                    color: "#222225"
+                    id: behaviourPreview
+                    HoverHandler { id: motionHover }
+                    property bool expanded: false
+                    Timer {
+                        running: motionHover.hovered && !parent.expanded && win.prefs.behaviour.openOnHover
+                        interval: win.prefs.behaviour.openingDelay
+                        onTriggered: parent.expanded = true
+                    }
+                    Timer {
+                        running: !motionHover.hovered && parent.expanded
+                        interval: win.prefs.behaviour.collapseDelay
+                        onTriggered: parent.expanded = false
+                    }
+                    MiniPill {
+                        id: motionSample
+                        drawCharacter: behaviourPage.inViewport(behaviourPreview.y, behaviourPreview.height)
+                        readonly property int duration: win.prefs.character.reducedMotion || win.prefs.behaviour.motionIntensity === 0
+                            ? 0 : (parent.expanded ? win.prefs.behaviour.expandDuration : win.prefs.behaviour.shrinkDuration)
+                        readonly property var motionCurve: [0.20, Math.min(1, win.prefs.behaviour.motionIntensity / 100), 0.30, 1, 1, 1]
+                        anchors.centerIn: parent
+                        style: win.prefs.character.style
+                        width: parent.expanded ? Math.min(parent.width - 22, 234) : 70
+                        height: parent.expanded ? 61 : 30
+                        animated: motionHover.hovered && !win.prefs.character.reducedMotion
+                        Behavior on width { NumberAnimation { duration: motionSample.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: motionSample.motionCurve } }
+                        Behavior on height { NumberAnimation { duration: motionSample.duration; easing.type: Easing.BezierSpline; easing.bezierCurve: motionSample.motionCurve } }
+                    }
+                    QQC.Label {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 3
+                        visible: !motionHover.hovered
+                        text: qsTr("Hover to preview")
+                        color: "#b8b8bf"
+                        font.pixelSize: 10
+                    }
+                }
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
                     QQC.CheckBox {
                         text: "Automatically open the panel on hover"
                         checked: win.prefs.behaviour.openOnHover
                         onToggled: win.prefs.behaviour.openOnHover = checked
+                    }
+                    Presets {
+                        Kirigami.FormData.label: qsTr("Animation preset")
+                        options: ["Slow", "Normal", "Fast"]
+                        selectedIndex: win.animationPreset
+                        onChosen: index => win.applyPreset(win.prefs.behaviour, win.animationProfiles[index])
+                    }
+                    SliderRow {
+                        objectName: "openingDelay"
+                        Kirigami.FormData.label: qsTr("Opening delay")
+                        from: 0; to: 1500; suffix: " ms"
+                        value: win.prefs.behaviour.openingDelay
+                        onMoved: v => win.prefs.behaviour.openingDelay = v
+                    }
+                    SliderRow {
+                        objectName: "expandDuration"
+                        Kirigami.FormData.label: qsTr("Expansion duration")
+                        from: 0; to: 800; suffix: " ms"
+                        value: win.prefs.behaviour.expandDuration
+                        onMoved: v => win.prefs.behaviour.expandDuration = v
+                    }
+                    SliderRow {
+                        objectName: "shrinkDuration"
+                        Kirigami.FormData.label: qsTr("Collapse duration")
+                        from: 0; to: 800; suffix: " ms"
+                        value: win.prefs.behaviour.shrinkDuration
+                        onMoved: v => win.prefs.behaviour.shrinkDuration = v
+                    }
+                    SliderRow {
+                        objectName: "hoverSensitivity"
+                        Kirigami.FormData.label: qsTr("Hover sensitivity")
+                        from: 10; to: 100; suffix: "%"
+                        value: win.prefs.behaviour.hoverSensitivity
+                        onMoved: v => win.prefs.behaviour.hoverSensitivity = v
+                    }
+                    SliderRow {
+                        objectName: "motionIntensity"
+                        Kirigami.FormData.label: qsTr("Motion intensity")
+                        from: 0; to: 150; suffix: "%"
+                        value: win.prefs.behaviour.motionIntensity
+                        onMoved: v => win.prefs.behaviour.motionIntensity = v
                     }
                     SliderRow {
                         Kirigami.FormData.label: "Collapse delay:"
@@ -440,13 +665,13 @@ QQC.ApplicationWindow {
                         value: win.prefs.behaviour.pausedMinutes
                         onMoved: v => win.prefs.behaviour.pausedMinutes = v
                     }
-                    QQC.CheckBox {
+                    SettingCheck {
                         Kirigami.FormData.label: "Missing song covers:"
                         text: "Look up on iTunes (sends the artist and title to Apple)"
                         checked: win.prefs.behaviour.coverLookup
                         onToggled: win.prefs.behaviour.coverLookup = checked
                     }
-                    QQC.CheckBox {
+                    SettingCheck {
                         objectName: "lyricsSwitch"
                         Kirigami.FormData.label: "Lyrics:"
                         text: "Show lyrics in the Music tab (sends the song to the sources below when shown)"
@@ -630,7 +855,7 @@ QQC.ApplicationWindow {
                 }
             }
             Page {
-                title: "When idle"
+                title: "Idle"
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
                     QQC.ButtonGroup { id: idleGroup }
@@ -698,7 +923,7 @@ QQC.ApplicationWindow {
                         currentIndex: current.startsWith("builtin:") ? Math.max(0, indexOfValue(current)) : 4
                         onActivated: {
                             if (currentValue === "file")
-                                animationDialog.open()
+                                fileBrowser.visible = !fileBrowser.visible
                             else
                                 win.prefs.idle.animation = currentValue
                         }
@@ -714,7 +939,7 @@ QQC.ApplicationWindow {
                         PillButton {
                             text: "Change…"
                             icon.name: "document-open"
-                            onClicked: animationDialog.open()
+                            onClicked: fileBrowser.visible = !fileBrowser.visible
                         }
                     }
                     QQC.Label {
@@ -729,12 +954,54 @@ QQC.ApplicationWindow {
                         checked: win.prefs.idle.animateOnHoverOnly
                         onToggled: win.prefs.idle.animateOnHoverOnly = checked
                     }
-                    FileDialog {
-                        id: animationDialog
-                        title: "Choose an animation"
-                        nameFilters: ["Animations (*.gif *.webp)"]
-                        onAccepted: win.prefs.idle.animation = selectedFile.toString()
-                        onRejected: artPicker.currentIndex = artPicker.current.startsWith("builtin:") ? artPicker.indexOfValue(artPicker.current) : 4
+                    ColumnLayout {
+                        id: fileBrowser
+                        visible: false
+                        onVisibleChanged: {
+                            if (visible && String(animationFiles.folder) === "")
+                                animationFiles.folder = "file://" + StandardPaths.writableLocation(StandardPaths.HomeLocation)
+                        }
+                        FolderListModel {
+                            id: animationFiles
+                            nameFilters: ["*.gif", "*.webp"]
+                            showDirsFirst: true
+                        }
+                        RowLayout {
+                            PillButton {
+                                text: qsTr("Up")
+                                icon.name: "go-up"
+                                enabled: String(animationFiles.parentFolder) !== ""
+                                onClicked: animationFiles.folder = animationFiles.parentFolder
+                            }
+                            QQC.Label {
+                                Layout.fillWidth: true
+                                text: decodeURIComponent(String(animationFiles.folder))
+                                wrapMode: Text.WrapAnywhere
+                            }
+                        }
+                        ListView {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(contentHeight, 180)
+                            clip: true
+                            model: animationFiles
+                            QQC.ScrollBar.vertical: QQC.ScrollBar {}
+                            delegate: QQC.ItemDelegate {
+                                required property string fileName
+                                required property url fileUrl
+                                required property bool fileIsDir
+                                width: ListView.view.width - 8
+                                text: fileName
+                                icon.name: fileIsDir ? "folder" : "image-x-generic"
+                                onClicked: {
+                                    if (fileIsDir)
+                                        animationFiles.folder = fileUrl
+                                    else {
+                                        win.prefs.idle.animation = String(fileUrl)
+                                        fileBrowser.visible = false
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -753,7 +1020,7 @@ QQC.ApplicationWindow {
                         currentIndex: Math.max(0, model.findIndex(m => m.key === win.prefs.calendar.holidays))
                         onActivated: win.prefs.calendar.holidays = currentValue
                     }
-                    QQC.CheckBox {
+                    SettingCheck {
                         objectName: "observances"
                         text: "Include festivals and religious days, not only public holidays"
                         enabled: L.holidayCountry(win.prefs.calendar.holidays, Qt.locale().name) !== ""
@@ -901,36 +1168,81 @@ QQC.ApplicationWindow {
                 }
             }
             Page {
-                title: "General"
-                Kirigami.FormLayout {
+                id: characterPage
+                title: "Character"
+                GridLayout {
+                    id: gallery
                     Layout.fillWidth: true
-                    QQC.Switch {
-                        Kirigami.FormData.label: "Start at login:"
-                        enabled: win.appConfig !== null
-                        checked: win.appConfig ? win.appConfig.autostart : false
-                        onToggled: if (win.appConfig) win.appConfig.autostart = checked
-                    }
-                    PillButton {
-                        objectName: "tourAgain"
-                        Kirigami.FormData.label: "Getting started:"
-                        text: "Show the tour again"
-                        icon.name: "help-hint"
-                        onClicked: win.tourRequested()
-                    }
-                    PillButton {
-                        text: "Reset to defaults"
-                        icon.name: "edit-reset"
-                        onClicked: win.prefs.reset()
-                    }
-                    QQC.Label {
-                        text: "Your calendars and animation file are kept."
-                        opacity: 0.7
-                        font: Kirigami.Theme.smallFont
+                    columns: Math.max(2, Math.min(5, Math.floor(width / 103)))
+                    rowSpacing: 7
+                    columnSpacing: 7
+                    Repeater {
+                        model: C.gallery
+                        QQC.AbstractButton {
+                            id: card
+                            required property var modelData
+                            objectName: "characterCard-" + modelData.key
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 92
+                            implicitHeight: 73
+                            text: modelData.name
+                            hoverEnabled: true
+                            property bool previewing: false
+                            onHoveredChanged: {
+                                previewing = hovered && !win.prefs.character.reducedMotion
+                                if (previewing)
+                                    endPreview.restart()
+                                else
+                                    endPreview.stop()
+                            }
+                            Timer {
+                                id: endPreview
+                                interval: 1250
+                                onTriggered: card.previewing = false
+                            }
+                            checkable: true
+                            checked: win.prefs.character.style === modelData.key
+                            onClicked: win.prefs.character.style = modelData.key
+                            background: Rectangle {
+                                radius: 10
+                                color: card.hovered ? "#333336" : "#232326"
+                                border.width: card.checked || card.visualFocus ? 2 : 1
+                                border.color: card.checked || card.visualFocus ? win.prefs.style.accent : "#38383d"
+                                Behavior on color {
+                                    enabled: !win.prefs.character.reducedMotion
+                                    ColorAnimation { duration: 130 }
+                                }
+                            }
+                            contentItem: Column {
+                                spacing: 5
+                                topPadding: 5
+                                MiniPill {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    style: card.modelData.key
+                                    drawCharacter: characterPage.inViewport(gallery.y + card.y + 3, height + 5)
+                                    animated: card.previewing && card.visible && !win.prefs.character.reducedMotion
+                                }
+                                QQC.Label {
+                                    width: parent.width
+                                    text: card.text
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    font.pixelSize: 11
+                                }
+                            }
+                            Rectangle {
+                                visible: card.checked
+                                anchors.top: parent.top
+                                anchors.right: parent.right
+                                anchors.margins: 6
+                                width: 7
+                                height: width
+                                radius: width / 2
+                                color: win.prefs.style.accent
+                            }
+                        }
                     }
                 }
-            }
-            Page {
-                title: "Character"
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
                     QQC.CheckBox {
@@ -938,12 +1250,12 @@ QQC.ApplicationWindow {
                         checked: win.prefs.character.enabled
                         onToggled: win.prefs.character.enabled = checked
                     }
-                    QQC.ComboBox {
-                        Kirigami.FormData.label: "Character:"
-                        readonly property var styles: ["eyes", "flower", "robot", "cat"]
-                        model: ["Eyes", "Flowers", "Robot", "Cat"]
-                        currentIndex: Math.max(0, styles.indexOf(win.prefs.character.style))
-                        onActivated: index => win.prefs.character.style = styles[index]
+                    SliderRow {
+                        objectName: "size"
+                        Kirigami.FormData.label: qsTr("Character width")
+                        from: 20; to: 54; suffix: " px"
+                        value: win.prefs.character.size
+                        onMoved: v => win.prefs.character.size = v
                     }
                     SliderRow {
                         Kirigami.FormData.label: "Animation intensity:"
@@ -963,18 +1275,22 @@ QQC.ApplicationWindow {
                         value: win.prefs.character.spacing
                         onMoved: v => win.prefs.character.spacing = v
                     }
-                    PillButton {
-                        Kirigami.FormData.label: "Eye color:"
-                        text: win.prefs.character.color
-                        onClicked: {
-                            eyeColorDialog.selectedColor = win.prefs.character.color
-                            eyeColorDialog.open()
-                        }
+                    ColourField {
+                        Kirigami.FormData.label: qsTr("Eyes character colour")
+                        value: win.prefs.character.color
+                        onEdited: color => win.prefs.character.color = color
                     }
-                    ColorDialog {
-                        id: eyeColorDialog
-                        title: "Eye color"
-                        onAccepted: win.prefs.character.color = selectedColor.toString()
+                    ColourField {
+                        Kirigami.FormData.label: qsTr("Character iris or lens colour")
+                        value: win.prefs.character.alternateEyeColor
+                        allowEmpty: true
+                        onEdited: color => win.prefs.character.alternateEyeColor = color
+                    }
+                    ColourField {
+                        Kirigami.FormData.label: qsTr("Body colour")
+                        value: win.prefs.character.bodyColor
+                        allowEmpty: true
+                        onEdited: color => win.prefs.character.bodyColor = color
                     }
                     SliderRow {
                         Kirigami.FormData.label: "Cursor-following sensitivity:"
@@ -1006,7 +1322,24 @@ QQC.ApplicationWindow {
                 }
             }
             Page {
+                id: effectsPage
                 title: "Effects"
+                Rectangle {
+                    id: effectsPreview
+                    Layout.fillWidth: true
+                    implicitHeight: 125
+                    radius: 11
+                    color: "#222225"
+                    MiniPill {
+                        id: effectsSample
+                        drawCharacter: effectsPage.inViewport(effectsPreview.y, effectsPreview.height)
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 20
+                        style: win.prefs.character.style
+                        responsive: true
+                    liveWeather: true
+                    }
+                }
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
                     QQC.CheckBox {
@@ -1026,6 +1359,62 @@ QQC.ApplicationWindow {
                         enabled: win.prefs.weather.effects
                         onToggled: win.prefs.weather.snowEffect = checked
                     }
+                    SliderRow {
+                        objectName: "snowSize"
+                        Kirigami.FormData.label: qsTr("Snowflake size")
+                        from: 4; to: 11; suffix: " px"
+                        value: win.prefs.effects.snowSize
+                        onMoved: v => win.prefs.effects.snowSize = v
+                    }
+                    SliderRow {
+                        objectName: "snowDensity"
+                        Kirigami.FormData.label: qsTr("Snow density")
+                        from: 20; to: 150; suffix: "%"
+                        value: win.prefs.effects.snowDensity
+                        onMoved: v => win.prefs.effects.snowDensity = v
+                    }
+                    SliderRow {
+                        objectName: "snowSpeed"
+                        Kirigami.FormData.label: qsTr("Snowfall speed")
+                        from: 30; to: 200; suffix: "%"
+                        value: win.prefs.effects.snowSpeed
+                        onMoved: v => win.prefs.effects.snowSpeed = v
+                    }
+                    SliderRow {
+                        objectName: "rainSize"
+                        Kirigami.FormData.label: qsTr("Raindrop size")
+                        from: 4; to: 11; suffix: " px"
+                        value: win.prefs.effects.rainSize
+                        onMoved: v => win.prefs.effects.rainSize = v
+                    }
+                    SliderRow {
+                        objectName: "rainFrequency"
+                        Kirigami.FormData.label: qsTr("Raindrop frequency")
+                        from: 20; to: 180; suffix: "%"
+                        value: win.prefs.effects.rainFrequency
+                        onMoved: v => win.prefs.effects.rainFrequency = v
+                    }
+                    SliderRow {
+                        objectName: "spectrumIntensity"
+                        Kirigami.FormData.label: qsTr("Spectrum intensity")
+                        from: 0; to: 200; suffix: "%"
+                        value: win.prefs.effects.spectrumIntensity
+                        onMoved: v => win.prefs.effects.spectrumIntensity = v
+                    }
+                    SliderRow {
+                        objectName: "spectrumHeight"
+                        Kirigami.FormData.label: qsTr("Audio bar height")
+                        from: 6; to: 35; suffix: " px"
+                        value: win.prefs.effects.spectrumHeight
+                        onMoved: v => win.prefs.effects.spectrumHeight = v
+                    }
+                    SliderRow {
+                        objectName: "edgeThickness"
+                        Kirigami.FormData.label: qsTr("Edge thickness")
+                        from: 1; to: 7; suffix: " px"
+                        value: win.prefs.effects.edgeThickness
+                        onMoved: v => win.prefs.effects.edgeThickness = v
+                    }
                     QQC.CheckBox {
                         text: "Animate in compact mode"
                         checked: win.prefs.character.compactMotion
@@ -1035,6 +1424,38 @@ QQC.ApplicationWindow {
                         text: "Reduce motion"
                         checked: win.prefs.character.reducedMotion
                         onToggled: win.prefs.character.reducedMotion = checked
+                    }
+                }
+            }
+            Page {
+                title: "General"
+                Kirigami.FormLayout {
+                    Layout.fillWidth: true
+                    QQC.Switch {
+                        Kirigami.FormData.label: "Start at login:"
+                        enabled: win.appConfig !== null
+                        checked: win.appConfig ? win.appConfig.autostart : false
+                        onToggled: if (win.appConfig) win.appConfig.autostart = checked
+                    }
+                    PillButton {
+                        objectName: "tourAgain"
+                        Kirigami.FormData.label: "Getting started:"
+                        text: "Show the tour again"
+                        icon.name: "help-hint"
+                        onClicked: win.tourRequested()
+                    }
+                    PillButton {
+                        text: "Reset to defaults"
+                        icon.name: "edit-reset"
+                        onClicked: win.prefs.reset()
+                    }
+                    QQC.Label {
+                        text: "Your calendars and animation file are kept."
+                        opacity: 0.7
+                        font: Kirigami.Theme.smallFont
+                    }
+                }
+            }
                     }
                 }
             }
@@ -1089,20 +1510,209 @@ QQC.ApplicationWindow {
     component Page: QQC.ScrollView {
         id: pageView
         property string title
+
+        // Avoid drawing vector miniatures that are outside the scroll viewport.
+        function inViewport(top, extent) {
+            const flick = pageView.contentItem
+            return pageView.visible && !!flick && top >= flick.contentY - 1
+                   && top + extent <= flick.contentY + flick.height + 1
+        }
+
         default property alias content: column.data
         contentWidth: availableWidth
+        QQC.ScrollBar.horizontal.policy: QQC.ScrollBar.AlwaysOff
+        QQC.ScrollBar.vertical.policy: QQC.ScrollBar.AsNeeded
+        leftPadding: 12
+        rightPadding: 16
         bottomPadding: Kirigami.Units.largeSpacing
         ColumnLayout {
             id: column
             width: pageView.availableWidth
             spacing: Kirigami.Units.largeSpacing
             Kirigami.Heading {
-                Layout.topMargin: Kirigami.Units.largeSpacing * 2
-                Layout.leftMargin: Kirigami.Units.largeSpacing * 3
+                Layout.topMargin: 8
+                Layout.leftMargin: 0
                 text: pageView.title
                 level: 2
             }
         }
+    }
+
+    readonly property var sizeProfiles: [
+        { idleWidth: 155, height: 28, compactWidth: 220, musicWidth: 250, musicHeight: 28,
+          panelWidth: 680, panelHeight: 480, radius: 10, spacing: 4, iconSize: 13, textSize: 11 },
+        { idleWidth: 180, height: 32, compactWidth: 260, musicWidth: 0, musicHeight: 0,
+          panelWidth: 860, panelHeight: 0, radius: 12, spacing: 6, iconSize: 15, textSize: 12 },
+        { idleWidth: 245, height: 44, compactWidth: 360, musicWidth: 420, musicHeight: 44,
+          panelWidth: 860, panelHeight: 660, radius: 19, spacing: 10, iconSize: 19, textSize: 15 }
+    ]
+    readonly property var animationProfiles: [
+        { openingDelay: 210, collapseDelay: 550, expandDuration: 400, shrinkDuration: 380, motionIntensity: 100 },
+        { openingDelay: 110, collapseDelay: 350, expandDuration: 240, shrinkDuration: 240, motionIntensity: 100 },
+        { openingDelay: 55, collapseDelay: 210, expandDuration: 150, shrinkDuration: 120, motionIntensity: 100 }
+    ]
+    readonly property int sizePreset: matchingPreset(prefs.shape, sizeProfiles)
+    readonly property int animationPreset: matchingPreset(prefs.behaviour, animationProfiles)
+
+    function matchingPreset(group, profiles) {
+        return profiles.findIndex(profile => Object.keys(profile).every(key => group[key] === profile[key]))
+    }
+
+    function applyPreset(group, profile) {
+        for (const key of Object.keys(profile))
+            group[key] = profile[key]
+    }
+
+    component Presets: Flow {
+        id: choices
+        required property var options
+        required property int selectedIndex
+        signal chosen(int index)
+        Layout.fillWidth: true
+        spacing: 4
+        Repeater {
+            model: choices.options
+            PillButton {
+                required property string modelData
+                required property int index
+                text: modelData
+                primary: choices.selectedIndex === index
+                onClicked: choices.chosen(index)
+            }
+        }
+        QQC.Label {
+            visible: choices.selectedIndex < 0
+            text: qsTr("Custom")
+            height: 30
+            verticalAlignment: Text.AlignVCenter
+            leftPadding: 8
+        }
+    }
+
+    component MiniPill: Rectangle {
+        id: mini
+        required property string style
+        property bool responsive: false
+        property bool drawCharacter: true
+        property bool music: false
+        property bool animated: false
+        property bool liveWeather: false
+        readonly property string weather: liveWeather && win.prefs.character.weather ? win.weatherKind : ""
+        readonly property real characterScale: responsive ? Math.min(win.prefs.character.size / 30, (height - 4) / 22) : 1
+        width: responsive ? Math.min(parent.width - 22,
+            Math.max(138, (music ? (win.prefs.shape.musicWidth || win.prefs.shape.compactWidth)
+                                : win.prefs.shape.idleWidth) + win.prefs.character.size)) : 58
+        height: responsive ? (music ? win.prefs.shape.musicHeight || win.prefs.shape.height : win.prefs.shape.height) : 32
+        radius: win.prefs.style.look === "pill" ? height / 2 : Math.min(height / 2, win.prefs.shape.radius)
+        topLeftRadius: responsive && win.prefs.style.look === "notch" ? 2 : radius
+        topRightRadius: topLeftRadius
+        color: {
+            if (!responsive)
+                return "#09090a"
+            const background = Qt.color(L.themeColors(win.prefs.style.theme === "light", win.prefs.style.color).window)
+            return Qt.rgba(background.r, background.g, background.b,
+                           L.islandOpacity(win.prefs.style.opacity, win.prefs.style.translucent) / 100)
+        }
+        border.width: responsive ? 0 : 1
+        border.color: "#414148"
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: win.prefs.shape.spacing
+            visible: mini.responsive
+            QQC.Label {
+                Layout.fillWidth: true
+                text: mini.music ? qsTr("Music") : Qt.formatTime(new Date(), "HH:mm")
+                font.pixelSize: win.prefs.shape.textSize
+                color: L.themeColors(win.prefs.style.theme === "light", win.prefs.style.color).windowText
+            }
+            QQC.Label {
+                text: Number.isFinite(win.weatherTemperature) ? win.weatherTemperature + "°" : ""
+                font.pixelSize: win.prefs.shape.textSize
+                color: L.themeColors(win.prefs.style.theme === "light", win.prefs.style.color).windowText
+            }
+        }
+
+        CharacterEyes {
+            id: miniatureEyes
+            visible: mini.drawCharacter && mini.style === "eyes" && (!mini.responsive || win.prefs.character.enabled)
+            anchors.centerIn: parent
+            width: implicitWidth * mini.characterScale
+            height: implicitHeight * mini.characterScale
+            sizeScale: mini.characterScale
+            settings: win.prefs.character
+            curious: mini.animated
+            motionEnabled: mini.animated
+            gaze: mini.animated ? Qt.point(2.4, -1) : Qt.point(0, 0)
+            weatherKind: mini.weather
+            CharacterWeather {
+                anchors.centerIn: parent
+                scale: mini.characterScale
+                kind: mini.weather
+                visible: kind !== ""
+                moving: mini.animated
+            }
+        }
+        IslandCharacter {
+            visible: mini.drawCharacter && mini.style !== "eyes" && (!mini.responsive || win.prefs.character.enabled)
+            anchors.centerIn: parent
+            width: implicitWidth * mini.characterScale
+            height: implicitHeight * mini.characterScale
+            style: mini.style
+            moving: mini.animated
+            preview: true
+            gaze: mini.animated ? Qt.point(3, -1) : Qt.point(0, 0)
+            eyeSize: win.prefs.character.eyeSize
+            eyeSpacing: win.prefs.character.spacing
+            eyeColor: win.prefs.character.alternateEyeColor || "transparent"
+            bodyColor: win.prefs.character.bodyColor || "transparent"
+            weatherKind: mini.weather
+        }
+        Loader {
+            anchors.fill: parent
+            active: mini.liveWeather && mini.visible && mini.drawCharacter
+            sourceComponent: PillWeather {
+                kind: win.weatherKind
+                running: kind !== "" && !win.prefs.character.reducedMotion
+                         && win.prefs.character.compactMotion
+                edgeRadius: mini.radius
+                musicActive: win.audioPlaying && win.prefs.style.liveBars
+                             && win.prefs.character.compactMotion && !win.prefs.character.reducedMotion
+                bands: win.audioBands
+                musicTint: win.prefs.style.accent
+                tuning: win.prefs.effects
+            }
+        }
+    }
+
+    component SettingCheck: QQC.CheckBox {
+        id: control
+        Layout.fillWidth: true
+        contentItem: Text {
+            text: control.text
+            color: control.palette.windowText
+            font: control.font
+            wrapMode: Text.Wrap
+            verticalAlignment: Text.AlignVCenter
+            leftPadding: control.indicator.width + control.spacing
+        }
+    }
+
+    component ColourField: QQC.TextField {
+        id: field
+        property string value
+        property bool allowEmpty: false
+        signal edited(string color)
+        text: value
+        placeholderText: "#RRGGBB"
+        maximumLength: 7
+        onTextEdited: {
+            if (/^#[0-9a-f]{6}$/i.test(text) || (allowEmpty && text === ""))
+                edited(text)
+        }
+        onEditingFinished: text = Qt.binding(() => field.value)
     }
 
     component SliderRow: RowLayout {
@@ -1113,16 +1723,35 @@ QQC.ApplicationWindow {
         property string suffix
         signal moved(int v)
         QQC.Slider {
-            Layout.preferredWidth: 200
+            Layout.fillWidth: true
+            Layout.minimumWidth: 75
+            Layout.preferredWidth: 170
             from: row.from
             to: row.to
             stepSize: 1
             value: row.value
             onMoved: row.moved(Math.round(value))
         }
-        QQC.Label {
-            text: row.value + row.suffix
-            Layout.minimumWidth: 60
+        QQC.TextField {
+            id: number
+            objectName: row.objectName ? row.objectName + "Input" : ""
+            Layout.preferredWidth: 64
+            inputMethodHints: Qt.ImhDigitsOnly
+            horizontalAlignment: Text.AlignRight
+            text: row.value.toString()
+            selectByMouse: true
+            validator: IntValidator { bottom: 0; top: 9999 }
+            onTextEdited: {
+                const entered = Number(text)
+                if (text !== "" && acceptableInput && entered >= row.from && entered <= row.to)
+                    row.moved(entered)
+            }
+            onEditingFinished: {
+                if (text !== "" && acceptableInput)
+                    row.moved(Math.max(row.from, Math.min(row.to, Number(text))))
+                text = Qt.binding(() => row.value.toString())
+            }
         }
+        QQC.Label { text: row.suffix.trim() }
     }
 }

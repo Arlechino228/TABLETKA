@@ -1,5 +1,7 @@
 import QtQuick
 import QtCore
+import QtQuick.Controls as QQC
+import "../qml/characters.js" as C
 import QtTest
 import "../qml"
 import "../qml/logic.js" as L
@@ -12,24 +14,60 @@ TestCase {
     property string file: StandardPaths.writableLocation(StandardPaths.TempLocation) + "/island-settings-test-" + Date.now() + ".conf"
 
     Component {
-        id: prefsComp
-        Prefs { location: tc.file }
-    }
-    Component {
         id: winComp
-        // Tall enough that the whole Alerts page fits without scrolling.
-        SettingsWindow { page: 2; visible: true; height: 1400 }
+        QQC.ApplicationWindow {
+            id: host
+            property alias panel: settings
+            property alias prefs: preferences
+            width: 860
+            height: 1400
+            visible: true
+            Prefs { id: preferences; location: tc.file }
+            SettingsWindow { id: settings; page: 2; prefs: preferences; anchors.fill: parent }
+        }
     }
 
     function make() {
-        const prefs = createTemporaryObject(prefsComp, tc)
-        prefs.history.known = JSON.stringify([{ key: "org.telegram.desktop", name: "Telegram", icon: "", kind: "apps" }])
+        const host = createTemporaryObject(winComp, tc)
+        const prefs = host.prefs
+        const win = host.panel
+        prefs.history.known = JSON.stringify([{ key: "org.telegram.desktop", label: "Telegram", name: "Telegram", icon: "", kind: "apps" }])
         prefs.history.off = []
         prefs.history.apps = true
         prefs.history.save = true
-        const win = createTemporaryObject(winComp, tc, { prefs: prefs })
         waitForRendering(win.contentItem)
         return { prefs, win }
+    }
+
+    function test_numeric_entry_clamps_and_updates_live() {
+        const { prefs, win } = make()
+        win.page = 0
+        win.query = "expanded panel width"
+        verify(win.results.length > 0)
+        win.reveal(win.results[0])
+        const input = findChild(win, "panelWidthInput")
+        verify(input)
+        input.forceActiveFocus()
+        input.selectAll()
+        keyClick(Qt.Key_7); keyClick(Qt.Key_5); keyClick(Qt.Key_4)
+        compare(prefs.shape.panelWidth, 754)
+        input.selectAll()
+        keyClick(Qt.Key_9); keyClick(Qt.Key_9); keyClick(Qt.Key_0)
+        keyClick(Qt.Key_Return)
+        compare(prefs.shape.panelWidth, 860)
+        compare(input.text, "860")
+    }
+
+    function test_character_gallery_selects_roster() {
+        const { prefs, win } = make()
+        win.page = win.pages.findIndex(page => page.label === "Character")
+        tryVerify(() => findChild(win, "characterCard-camera").visible)
+        compare(C.gallery.length, 19)
+        for (const entry of C.gallery)
+            verify(findChild(win, "characterCard-" + entry.key))
+        mouseClick(findChild(win, "characterCard-camera"))
+        compare(prefs.character.style, "camera")
+        verify(findChild(win, "characterCard-camera").checked)
     }
 
     function test_app_switch_edits_off_list() {

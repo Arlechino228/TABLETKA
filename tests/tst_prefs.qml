@@ -22,7 +22,11 @@ TestCase {
         a.calendar.icsUrls = ["https://a.example/x.ics", "https://b.example/y.ics"]
         a.quickButtons.hidden = ["lock"]
         a.character.eyeSize = 15
-        a.character.style = "robot"
+        a.character.style = "camera"
+        a.character.size = 37
+        a.shape.panelWidth = 740
+        a.behaviour.expandDuration = 350
+        a.effects.snowDensity = 130
         a.weather.effects = false
         a.character.music = false
         a.behaviour.openOnHover = false
@@ -32,7 +36,11 @@ TestCase {
         compare(b.shape.height, 36)
         compare(b.style.compactLayout, "minimal")
         compare(b.character.eyeSize, 15)
-        compare(b.character.style, "robot")
+        compare(b.character.style, "camera")
+        compare(b.character.size, 37)
+        compare(b.shape.panelWidth, 740)
+        compare(b.behaviour.expandDuration, 350)
+        compare(b.effects.snowDensity, 130)
         verify(!b.weather.effects)
         verify(!b.character.music)
         verify(!b.behaviour.openOnHover)
@@ -57,8 +65,10 @@ TestCase {
         p.shape.idleWidth = 220
         p.behaviour.openOnHover = false
         p.character.enabled = false
+        p.effects.snowSize = 9
         p.reset()
         compare(p.shape.idleWidth, 180)
+        compare(p.effects.snowSize, 7)
         verify(p.behaviour.openOnHover)
         verify(p.character.enabled)
         compare(L.toList(p.calendar.icsUrls), ["https://a.example/x.ics"])

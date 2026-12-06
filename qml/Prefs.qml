@@ -9,9 +9,10 @@ QtObject {
 
     readonly property var defaults: ({
         style: { look: "notch", compactLayout: "centered", accent: "#0a84ff", coverTint: true, liveBars: true, theme: "dark", translucent: false, color: "", opacity: -1 },
-        shape: { height: 32, idleWidth: 180, compactWidth: 260, radius: 12, ears: 8 },
-        behaviour: { cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: true, collapseDelay: 350, keepWhileInteracting: true, coverLookup: true, lyrics: true, pillLyrics: true, lyricSourcesOff: [] },
-        character: { enabled: true, style: "eyes", intensity: 100, charging: true, compactMotion: true, reducedMotion: false, eyeSize: 11, spacing: 6, color: "#ffffff", sensitivity: 65, music: true, weather: true, notifications: true, sleep: true, speed: 100 },
+        shape: { musicWidth: 0, musicHeight: 0, panelWidth: 860, panelHeight: 0, topGap: -1, spacing: 6, iconSize: 15, textSize: 12, height: 32, idleWidth: 180, compactWidth: 260, radius: 12, ears: 8 },
+        behaviour: { openingDelay: 110, expandDuration: 240, shrinkDuration: 240, hoverSensitivity: 100, motionIntensity: 100, cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: true, collapseDelay: 350, keepWhileInteracting: true, coverLookup: true, lyrics: true, pillLyrics: true, lyricSourcesOff: [] },
+        character: { size: 30, bodyColor: "", alternateEyeColor: "", enabled: true, style: "eyes", intensity: 100, charging: true, compactMotion: true, reducedMotion: false, eyeSize: 11, spacing: 6, color: "#ffffff", sensitivity: 65, music: true, weather: true, notifications: true, sleep: true, speed: 100 },
+        effects: { snowSize: 7, snowDensity: 100, snowSpeed: 100, rainSize: 7, rainFrequency: 100, spectrumIntensity: 100, spectrumHeight: 19, edgeThickness: 3 },
         weather: { city: "", effects: true, rainEffect: true, snowEffect: true, latitude: 0, longitude: 0, fahrenheit: false },
         quickButtons: { hidden: [] },
         panel: { time: true, date: true },
@@ -45,6 +46,14 @@ QtObject {
     property Settings shape: Settings {
         location: prefs.location
         category: "shape"
+        property int musicWidth: prefs.defaults.shape.musicWidth
+        property int musicHeight: prefs.defaults.shape.musicHeight
+        property int panelWidth: prefs.defaults.shape.panelWidth
+        property int panelHeight: prefs.defaults.shape.panelHeight
+        property int topGap: prefs.defaults.shape.topGap
+        property int spacing: prefs.defaults.shape.spacing
+        property int iconSize: prefs.defaults.shape.iconSize
+        property int textSize: prefs.defaults.shape.textSize
         property int height: prefs.defaults.shape.height
         property int idleWidth: prefs.defaults.shape.idleWidth
         property int compactWidth: prefs.defaults.shape.compactWidth
@@ -55,6 +64,11 @@ QtObject {
     property Settings behaviour: Settings {
         location: prefs.location
         category: "behaviour"
+        property int openingDelay: prefs.defaults.behaviour.openingDelay
+        property int expandDuration: prefs.defaults.behaviour.expandDuration
+        property int shrinkDuration: prefs.defaults.behaviour.shrinkDuration
+        property int hoverSensitivity: prefs.defaults.behaviour.hoverSensitivity
+        property int motionIntensity: prefs.defaults.behaviour.motionIntensity
         property int collapseDelay: prefs.defaults.behaviour.collapseDelay
         property bool keepWhileInteracting: prefs.defaults.behaviour.keepWhileInteracting
         property int cycleSeconds: prefs.defaults.behaviour.cycleSeconds
@@ -74,6 +88,9 @@ QtObject {
     property Settings character: Settings {
         location: prefs.location
         category: "character"
+        property string alternateEyeColor: prefs.defaults.character.alternateEyeColor
+        property string bodyColor: prefs.defaults.character.bodyColor
+        property int size: prefs.defaults.character.size
         property string style: prefs.defaults.character.style
         property int intensity: prefs.defaults.character.intensity
         property bool charging: prefs.defaults.character.charging
@@ -115,6 +132,19 @@ QtObject {
         property real latitude: prefs.defaults.weather.latitude
         property real longitude: prefs.defaults.weather.longitude
         property bool fahrenheit: prefs.defaults.weather.fahrenheit
+    }
+
+    property Settings effects: Settings {
+        location: prefs.location
+        category: "effects"
+        property int snowSize: prefs.defaults.effects.snowSize
+        property int snowDensity: prefs.defaults.effects.snowDensity
+        property int snowSpeed: prefs.defaults.effects.snowSpeed
+        property int rainSize: prefs.defaults.effects.rainSize
+        property int rainFrequency: prefs.defaults.effects.rainFrequency
+        property int spectrumIntensity: prefs.defaults.effects.spectrumIntensity
+        property int spectrumHeight: prefs.defaults.effects.spectrumHeight
+        property int edgeThickness: prefs.defaults.effects.edgeThickness
     }
 
     property Settings quickButtons: Settings {

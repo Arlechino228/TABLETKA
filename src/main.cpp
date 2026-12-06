@@ -5,13 +5,13 @@
 
 int main(int argc, char *argv[])
 {
-    // QApplication, not QGuiApplication: the settings window uses the desktop style, which needs QtWidgets.
+    // The desktop control style used by the panel needs QtWidgets.
     QApplication app(argc, argv);
     // KGlobalAccel files the shortcut under this app in System Settings → Shortcuts.
     app.setDesktopFileName(QStringLiteral("dynamic-island"));
     app.setApplicationDisplayName(QStringLiteral("TABLETKA"));
 
-    // Closing the settings window must not quit the island.
+    // Leave the desktop service running if its surface is temporarily hidden.
     app.setQuitOnLastWindowClosed(false);
 
     QQmlApplicationEngine engine;

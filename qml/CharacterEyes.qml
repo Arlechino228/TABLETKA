@@ -5,10 +5,12 @@ Item {
 
     required property var settings
     property bool motionEnabled: true
+    property real sizeScale: 1
     property real intensity: 1
     property bool awake: true
     property bool curious: false
     property bool charging: false
+    property string weatherKind: ""
     property int weatherCode: -1
     property real level: -1
     property point gaze: Qt.point(0, 0)
@@ -21,10 +23,8 @@ Item {
     readonly property bool sleeping: !awake && !!settings.sleep
     readonly property real beat: visible && awake && motionEnabled && settings.music
                                  ? Math.round(Math.max(0, Math.min(1, level)) * 8) / 8 * intensity : 0
-    readonly property bool snowy: !!settings.weather && ((weatherCode >= 71 && weatherCode <= 77)
-                                                        || weatherCode === 85 || weatherCode === 86)
-    readonly property bool wet: !!settings.weather && ((weatherCode >= 51 && weatherCode <= 67)
-                                                     || (weatherCode >= 80 && weatherCode <= 82))
+    readonly property bool snowy: !!settings.weather && weatherKind === "snow"
+    readonly property bool wet: !!settings.weather && weatherKind === "rain"
     readonly property bool storm: !!settings.weather && weatherCode >= 95 && weatherCode <= 99
     readonly property bool foggy: !!settings.weather && (weatherCode === 45 || weatherCode === 48)
     readonly property string expression: reaction || (sleeping ? "sleepy"
@@ -101,10 +101,10 @@ Item {
                     : face.wet ? 0.86 : face.foggy ? 0.94 : 1
                 anchors.centerIn: parent
                 anchors.alignWhenCentered: false
-                anchors.horizontalCenterOffset: side * (face.eyeSize * 0.48 + face.gap) / 2
+                anchors.horizontalCenterOffset: side * (face.eyeSize * 0.48 + face.gap) * face.sizeScale / 2
                 anchors.verticalCenterOffset: pose === "sleepy" ? 2 : pose === "curious" ? -side : 0
-                width: face.eyeSize * (pose === "surprised" ? 0.55 : 0.42)
-                height: face.eyeSize * (openness + 0.19 * face.beat)
+                width: face.eyeSize * face.sizeScale * (pose === "surprised" ? 0.55 : 0.42)
+                height: face.eyeSize * face.sizeScale * (openness + 0.19 * face.beat)
                 radius: Math.min(width, height) / 2
                 color: face.settings.color
                 rotation: face.blinking ? 0 : pose === "happy" ? side * 18
