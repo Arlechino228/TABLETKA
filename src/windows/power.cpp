@@ -1,8 +1,11 @@
 #include "systemservices.h"
+#include "audio.h"
 
 #include <windows.h>
 #include <powrprof.h>
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace {
 struct Scheme {
@@ -15,6 +18,37 @@ const std::array<Scheme, 3> schemes{{
     {"balanced", {0x381b4222, 0xf694, 0x41f0, {0x96, 0x85, 0xff, 0x5b, 0xb2, 0x60, 0xdf, 0x2e}}},
     {"performance", {0x8c5e7fda, 0xe8bf, 0x4a96, {0x9a, 0x85, 0xa6, 0xe2, 0x3a, 0x8c, 0x63, 0x5c}}},
 }};
+}
+
+void SystemStatus::setAudio(WindowsAudio *audio)
+{
+    m_audio = audio;
+    if (audio)
+        connect(audio, &WindowsAudio::masterChanged, this, &SystemStatus::changed);
+}
+
+int SystemStatus::volume() const
+{
+    const auto *output = m_audio ? m_audio->defaultOutput() : nullptr;
+    return output ? int(std::round(output->volume() * 100 / 65536)) : 0;
+}
+
+bool SystemStatus::muted() const
+{
+    const auto *output = m_audio ? m_audio->defaultOutput() : nullptr;
+    return output && output->muted();
+}
+
+void SystemStatus::toggleMute()
+{
+    if (auto *output = m_audio ? m_audio->defaultOutput() : nullptr)
+        output->setMuted(!output->muted());
+}
+
+void SystemStatus::changeVolume(int delta)
+{
+    if (auto *output = m_audio ? m_audio->defaultOutput() : nullptr)
+        output->setVolume(std::clamp(volume() + double(delta), 0.0, 100.0) * 65536 / 100);
 }
 
 void SystemStatus::refreshBattery()

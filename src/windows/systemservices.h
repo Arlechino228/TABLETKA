@@ -1,10 +1,13 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <qqmlintegration.h>
+
+class WindowsAudio;
 
 class SystemStatus : public QObject
 {
@@ -34,8 +37,9 @@ public:
     int batteryMinutes() const { return m_batteryMinutes; }
     double batteryWatts() const { return -1; }
     int batteryHealth() const { return -1; }
-    int volume() const { return 0; }
-    bool muted() const { return false; }
+    int volume() const;
+    bool muted() const;
+    void setAudio(WindowsAudio *audio);
     bool wifi() const { return false; }
     bool bluetooth() const { return false; }
     bool dnd() const { return m_dnd; }
@@ -47,8 +51,8 @@ public:
     Q_INVOKABLE void refreshBattery();
     Q_INVOKABLE void refreshEditMode() {}
     Q_INVOKABLE bool dndActive(bool = false) const { return dnd(); }
-    Q_INVOKABLE void toggleMute() {}
-    Q_INVOKABLE void changeVolume(int) {}
+    Q_INVOKABLE void toggleMute();
+    Q_INVOKABLE void changeVolume(int delta);
     Q_INVOKABLE void setWifi(bool) {}
     Q_INVOKABLE void setBluetooth(bool) {}
     Q_INVOKABLE void setDnd(bool on)
@@ -69,6 +73,7 @@ Q_SIGNALS:
     void brightnessChanged(int percent);
     void colorPicked(const QString &hex);
 private:
+    QPointer<WindowsAudio> m_audio;
     bool m_dnd = false;
     bool m_keepAwake = false;
     bool m_plugged = false;

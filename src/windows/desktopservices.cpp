@@ -1,6 +1,9 @@
 #include "desktopservices.h"
 
+#include <QApplication>
+#include <QCursor>
 #include <QPainterPath>
+#include <QSystemTrayIcon>
 #include <QTransform>
 #include <windows.h>
 #include <algorithm>
@@ -79,4 +82,45 @@ void InputRegion::setKeyboard(QWindow *window, bool enabled, bool exclusive)
         SetWindowLongPtrW(handle, GWL_EXSTYLE, flags);
     if (enabled && exclusive)
         window->requestActivate();
+}
+
+void Notifier::setTray(QSystemTrayIcon *tray)
+{
+    m_tray = tray;
+}
+
+void Notifier::timerDone(const QString &title, const QString &body)
+{
+    if (m_tray && QSystemTrayIcon::supportsMessages())
+        m_tray->showMessage(title, body);
+    else
+        QApplication::beep();
+}
+
+FullScreenWatcher::FullScreenWatcher(QObject *parent) : QObject(parent)
+{
+    m_cursorTimer.setInterval(33);
+    connect(&m_cursorTimer, &QTimer::timeout, this, [this] {
+        const auto cursor = QCursor::pos();
+        if (m_cursor != cursor) {
+            m_cursor = cursor;
+            Q_EMIT cursorChanged();
+        }
+    });
+}
+
+void FullScreenWatcher::setTrackCursor(bool on)
+{
+    if (m_trackCursor == on)
+        return;
+
+    m_trackCursor = on;
+    if (on) {
+        m_cursor = QCursor::pos();
+        m_cursorTimer.start();
+    } else {
+        m_cursorTimer.stop();
+    }
+    Q_EMIT trackCursorChanged();
+    Q_EMIT cursorChanged();
 }

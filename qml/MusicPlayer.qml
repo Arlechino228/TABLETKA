@@ -204,6 +204,7 @@ Item {
                     height: 34 + 28
 
                     Row {
+                        visible: music.player?.canSetVolume !== false
                         anchors.bottom: parent.bottom
                         height: 34
                         spacing: 10
@@ -220,7 +221,7 @@ Item {
                             width: 130
                             fill: music.tint
                             trackColor: Qt.rgba(palette.windowText.r, palette.windowText.g, palette.windowText.b, 0.14)
-                            value: music.player ? music.player.volume : 0
+                            value: music.player?.volume ?? 0
                             onMoved: v => music.player.volume = v
                         }
                     }

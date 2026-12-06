@@ -1,4 +1,4 @@
-#include "audiospectrum.h"
+#include "spectrumanalyzer.h"
 
 #include <QtTest>
 #include <algorithm>
@@ -9,14 +9,23 @@ class AudioSpectrumTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void separatesBassVocalsAndTreble_data()
+    {
+        QTest::addColumn<int>("sampleRate");
+        QTest::newRow("48000 Hz") << 48000;
+        QTest::newRow("44100 Hz") << 44100;
+        QTest::newRow("16000 Hz") << 16000;
+    }
+
     void separatesBassVocalsAndTreble()
     {
+        QFETCH(int, sampleRate);
         constexpr double Tau = 6.283185307179586;
         for (const double frequency : {82.0, 1000.0, 6700.0}) {
-            SpectrumAnalyzer analyzer;
+            SpectrumAnalyzer analyzer(sampleRate);
             std::array<float, SpectrumAnalyzer::FrameSize * 2> pcm{};
             for (int i = 0; i < SpectrumAnalyzer::FrameSize; ++i) {
-                pcm[2 * i] = .42 * std::sin(Tau * frequency * i / SpectrumAnalyzer::SampleRate);
+                pcm[2 * i] = .42 * std::sin(Tau * frequency * i / sampleRate);
                 pcm[2 * i + 1] = -pcm[2 * i];
             }
 

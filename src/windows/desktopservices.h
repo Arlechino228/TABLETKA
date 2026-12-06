@@ -2,11 +2,15 @@
 
 #include <QObject>
 #include <QPoint>
+#include <QPointer>
+#include <QTimer>
 #include <QRegion>
 #include <QStringList>
 #include <QVariantMap>
 #include <QWindow>
 #include <qqmlintegration.h>
+
+class QSystemTrayIcon;
 
 // These types keep the shared QML contracts available while native Windows
 // desktop integrations are added. Event sources stay quiet until supported.
@@ -61,7 +65,10 @@ class Notifier : public QObject
     QML_SINGLETON
 public:
     using QObject::QObject;
-    Q_INVOKABLE void timerDone(const QString & = QStringLiteral("Timer done"), const QString & = {}) {}
+    void setTray(QSystemTrayIcon *tray);
+    Q_INVOKABLE void timerDone(const QString &title = QStringLiteral("Timer done"), const QString &body = {});
+private:
+    QPointer<QSystemTrayIcon> m_tray;
 };
 
 class NotificationWatcher : public QObject
@@ -110,14 +117,16 @@ class FullScreenWatcher : public QObject
     Q_PROPERTY(bool enabled MEMBER m_enabled NOTIFY enabledChanged)
     Q_PROPERTY(QString screenName MEMBER m_screenName NOTIFY screenNameChanged)
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
-    Q_PROPERTY(bool trackCursor MEMBER m_trackCursor NOTIFY trackCursorChanged)
+    Q_PROPERTY(bool trackCursor READ trackCursor WRITE setTrackCursor NOTIFY trackCursorChanged)
     Q_PROPERTY(bool cursorAvailable READ cursorAvailable NOTIFY cursorChanged)
     Q_PROPERTY(QPoint cursor READ cursor NOTIFY cursorChanged)
 public:
-    using QObject::QObject;
+    explicit FullScreenWatcher(QObject *parent = nullptr);
+    bool trackCursor() const { return m_trackCursor; }
+    void setTrackCursor(bool on);
     bool active() const { return false; }
-    bool cursorAvailable() const { return false; }
-    QPoint cursor() const { return {}; }
+    bool cursorAvailable() const { return m_trackCursor; }
+    QPoint cursor() const { return m_cursor; }
 Q_SIGNALS:
     void enabledChanged();
     void screenNameChanged();
@@ -129,6 +138,8 @@ private:
     bool m_enabled = false;
     bool m_trackCursor = false;
     QString m_screenName;
+    QTimer m_cursorTimer;
+    QPoint m_cursor;
 };
 
 class PanelShortcut : public QObject

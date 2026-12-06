@@ -82,10 +82,12 @@ elseif(WIN32)
         src/windows/appconfig.cpp
         src/windows/desktopservices.h src/windows/desktopservices.cpp
         src/windows/power.cpp
-        src/windows/mediaservices.h
+        src/windows/mediaservices.h src/windows/mediaservices.cpp
+        src/windows/audio.h src/windows/audio.cpp
+        src/audiospectrum.h src/windows/audiospectrum.cpp
         src/windows/systemservices.h
     )
-    set(tabletka_platform_libraries KF6::Kirigami PowrProf User32 Gdi32)
+    set(tabletka_platform_libraries KF6::Kirigami PowrProf User32 Gdi32 Ole32 Uuid WindowsApp)
     # The source tree also contains Plasma-only QML files for the Linux build.
     set(tabletka_qml_options NO_IMPORT_SCAN)
 else()
@@ -96,6 +98,13 @@ qt_add_executable(dynamic-island ${tabletka_platform_entry_point})
 if(WIN32)
     set_target_properties(dynamic-island PROPERTIES WIN32_EXECUTABLE ON)
     target_compile_definitions(dynamic-island PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(MSVC)
+        target_compile_options(dynamic-island PRIVATE /utf-8 /bigobj)
+        if(DEFINED ENV{WindowsSdkDir} AND DEFINED ENV{WindowsSDKVersion})
+            file(TO_CMAKE_PATH "$ENV{WindowsSdkDir}/Include/$ENV{WindowsSDKVersion}/cppwinrt" tabletka_cppwinrt)
+            target_include_directories(dynamic-island SYSTEM PRIVATE "${tabletka_cppwinrt}")
+        endif()
+    endif()
 endif()
 qt_add_qml_module(dynamic-island
     URI Island
@@ -106,6 +115,7 @@ qt_add_qml_module(dynamic-island
         src/covercolor.h src/covercolor.cpp
         src/notificationlog.h src/notificationlog.cpp
         src/appconfig.h src/appconfigstorage.cpp
+        src/spectrumanalyzer.h src/spectrumanalyzer.cpp
         src/calendarsource.h src/calendarsource.cpp
         src/clipboardhistory.h src/clipboardhistory.cpp src/clipboardplatform.h
         ${tabletka_clipboard_backend}
@@ -158,6 +168,11 @@ target_include_directories(tst_clipboard PRIVATE src)
 target_link_libraries(tst_clipboard PRIVATE Qt6::Test Qt6::Gui Qt6::Qml ${tabletka_clipboard_libraries})
 add_test(NAME cpp_clipboard COMMAND tst_clipboard)
 
+qt_add_executable(tst_audiospectrum tests/cpp/tst_audiospectrum.cpp src/spectrumanalyzer.cpp)
+target_include_directories(tst_audiospectrum PRIVATE src)
+target_link_libraries(tst_audiospectrum PRIVATE Qt6::Test)
+add_test(NAME cpp_audiospectrum COMMAND tst_audiospectrum)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The current QML suite uses the Linux desktop integrations.
     find_program(QMLTESTRUNNER qmltestrunner HINTS ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS} /usr/lib/qt6/bin REQUIRED)
@@ -208,8 +223,4 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(tst_hardwarecontrol PRIVATE tabletka_cpupolicy Qt6::Test Qt6::DBus Qt6::Qml Qt6::Concurrent)
     add_test(NAME cpp_hardwarecontrol COMMAND tst_hardwarecontrol)
 
-    qt_add_executable(tst_audiospectrum tests/cpp/tst_audiospectrum.cpp src/audiospectrum.cpp src/audiospectrum.h)
-    target_include_directories(tst_audiospectrum PRIVATE src)
-    target_link_libraries(tst_audiospectrum PRIVATE Qt6::Test Qt6::Qml PkgConfig::PULSE)
-    add_test(NAME cpp_audiospectrum COMMAND tst_audiospectrum)
 endif()

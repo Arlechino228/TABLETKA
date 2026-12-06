@@ -10,7 +10,6 @@ Window {
     // Keep the layer surface stable as the island morphs. Only the island is in its input region.
     height: Math.min(760, screen?.height || 760, screen?.desktopAvailableHeight || 760)
     visible: false
-    property bool platformHidden: false
     readonly property bool windowsBackend: Qt.platform.os === "windows"
     color: "transparent"
     flags: Qt.FramelessWindowHint
@@ -39,6 +38,7 @@ Window {
         updateBlur()
     }
     onScreenChanged: if (windowsBackend) Qt.callLater(updateInputRegion)
+    onVisibleChanged: if (windowsBackend) soundSource.suspended = !visible
 
     function updateBlur() {
         InputRegion.setBlur(root, island.inputRect, island.blurRadius, island.blurBehind && island.translucent && island.height > 0.5)
@@ -55,12 +55,12 @@ Window {
 
     SoundSource {
         id: soundSource
-        monitorOutput: island.characterWantsLevel
+        monitorOutput: (!root.windowsBackend || root.visible) && island.characterWantsLevel
     }
 
     AudioSpectrum {
         id: outputSpectrum
-        active: island.wantsSpectrum
+        active: (!root.windowsBackend || root.visible) && island.wantsSpectrum
         output: soundSource.defaultOutput?.name || ""
     }
 
@@ -355,7 +355,10 @@ Window {
         customColor: prefs.style.color || "transparent"
         fillOpacity: L.islandOpacity(prefs.style.opacity, prefs.style.translucent) / 100
         blurBehind: prefs.style.translucent
-        onBlurRadiusChanged: root.updateBlur()
+        onBlurRadiusChanged: {
+            if (root.windowsBackend) Qt.callLater(root.updateInputRegion)
+            else root.updateBlur()
+        }
         onTranslucentChanged: root.updateBlur()
         onBlurBehindChanged: root.updateBlur()
         liveEdge: prefs.style.liveBars
@@ -489,10 +492,12 @@ Window {
             SystemStatus.refresh()
             calendarSource.refreshIfStale()
         }
-        onInputRectChanged: root.updateInputRegion()
-        onInputTopRadiusChanged: if (root.windowsBackend) root.updateInputRegion()
-        onInputEarChanged: if (root.windowsBackend) root.updateInputRegion()
-        onBlurRadiusChanged: if (root.windowsBackend) root.updateInputRegion()
+        onInputRectChanged: {
+            if (root.windowsBackend) Qt.callLater(root.updateInputRegion)
+            else root.updateInputRegion()
+        }
+        onInputTopRadiusChanged: if (root.windowsBackend) Qt.callLater(root.updateInputRegion)
+        onInputEarChanged: if (root.windowsBackend) Qt.callLater(root.updateInputRegion)
         coveredByFullScreen: fullScreen.active
         onWantsFrontChanged: InputRegion.setLayer(root, wantsFront)
     }
@@ -554,7 +559,7 @@ Window {
     Connections {
         target: SystemStatus
         function onChanged() {
-            if (!root.platformHidden && root.visible === SystemStatus.editMode) {
+            if (!root.windowsBackend && root.visible === SystemStatus.editMode) {
                 island.open = false
                 root.visible = !SystemStatus.editMode
                 root.updateInputRegion()

@@ -1,7 +1,10 @@
+#include "audio.h"
+#include "desktopservices.h"
 #include "systemservices.h"
 
 #include <QAbstractNativeEventFilter>
 #include <QApplication>
+#include <QEvent>
 #include <QMenu>
 #include <QPointer>
 #include <QQmlApplicationEngine>
@@ -11,8 +14,30 @@
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <windows.h>
+#include <roapi.h>
 
 namespace {
+class Apartment
+{
+public:
+    Apartment() : initialized(SUCCEEDED(RoInitialize(RO_INIT_SINGLETHREADED))) {}
+    ~Apartment() { if (initialized) RoUninitialize(); }
+    const bool initialized;
+};
+
+class WindowEvents : public QObject
+{
+public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject *window, QEvent *event) override
+    {
+        if (event->type() == QEvent::DevicePixelRatioChange)
+            QMetaObject::invokeMethod(window, "updateInputRegion", Qt::QueuedConnection);
+        return false;
+    }
+};
+
 class PowerEvents : public QAbstractNativeEventFilter
 {
 public:
@@ -34,7 +59,10 @@ private:
 
 int main(int argc, char *argv[])
 {
+    const Apartment apartment;
     QApplication app(argc, argv);
+    if (!apartment.initialized)
+        return 1;
     app.setApplicationName(QStringLiteral("TABLETKA"));
     app.setApplicationDisplayName(QStringLiteral("TABLETKA"));
 
@@ -51,6 +79,10 @@ int main(int argc, char *argv[])
     auto *power = engine.singletonInstance<PowerActions *>("Island", "PowerActions");
     if (!system || !power)
         return 1;
+    window->setFlag(Qt::WindowStaysOnTopHint);
+    WindowEvents windowEvents;
+    window->installEventFilter(&windowEvents);
+    system->setAudio(engine.singletonInstance<WindowsAudio *>("Island", "WindowsAudio"));
     PowerEvents powerEvents(system, power);
     app.installNativeEventFilter(&powerEvents);
     system->refreshBattery();
@@ -79,26 +111,29 @@ int main(int argc, char *argv[])
     QObject::connect(&app, &QGuiApplication::screenRemoved, window, schedulePlacement);
     QObject::connect(&app, &QGuiApplication::primaryScreenChanged, window, schedulePlacement);
     QObject::connect(window, &QWindow::widthChanged, window, schedulePlacement);
+    QObject::connect(window, &QWindow::screenChanged, window, [window] {
+        QMetaObject::invokeMethod(window, "updateInputRegion", Qt::QueuedConnection);
+    });
     place();
+    const auto hwnd = reinterpret_cast<HWND>(window->winId());
+    const bool trayAvailable = QSystemTrayIcon::isSystemTrayAvailable();
+    const auto flags = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, flags | WS_EX_NOACTIVATE | (trayAvailable ? WS_EX_TOOLWINDOW : 0));
+    const auto acNotifications = RegisterPowerSettingNotification(hwnd, &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
+    const auto batteryNotifications = RegisterPowerSettingNotification(hwnd, &GUID_BATTERY_PERCENTAGE_REMAINING, DEVICE_NOTIFY_WINDOW_HANDLE);
+    QMetaObject::invokeMethod(window, "updateInputRegion", Qt::DirectConnection);
     window->show();
-
-    // Change the native Z-order without recreating the Qt surface and losing its input region.
-    SetWindowPos(reinterpret_cast<HWND>(window->winId()), HWND_TOPMOST, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
     QSystemTrayIcon tray(app.style()->standardIcon(QStyle::SP_ComputerIcon));
     QMenu menu;
-    if (QSystemTrayIcon::isSystemTrayAvailable()) {
+    if (trayAvailable) {
         app.setQuitOnLastWindowClosed(false);
         tray.setToolTip(QStringLiteral("TABLETKA"));
         const auto toggle = [window] {
             const bool show = !window->isVisible();
-            window->setProperty("platformHidden", !show);
             window->setVisible(show);
-            if (show) {
-                SetWindowPos(reinterpret_cast<HWND>(window->winId()), HWND_TOPMOST, 0, 0, 0, 0,
-                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            }
+            if (show)
+                QMetaObject::invokeMethod(window, "updateInputRegion", Qt::QueuedConnection);
         };
         auto *visibility = menu.addAction(QObject::tr("Hide TABLETKA"), window, toggle);
         auto *monitors = menu.addMenu(QObject::tr("Monitor"));
@@ -128,9 +163,15 @@ int main(int argc, char *argv[])
         });
         tray.setContextMenu(&menu);
         tray.show();
+        if (auto *notifier = engine.singletonInstance<Notifier *>("Island", "Notifier"))
+            notifier->setTray(&tray);
     }
 
     const int result = app.exec();
+    if (acNotifications)
+        UnregisterPowerSettingNotification(acNotifications);
+    if (batteryNotifications)
+        UnregisterPowerSettingNotification(batteryNotifications);
     app.removeNativeEventFilter(&powerEvents);
     return result;
 }
