@@ -111,6 +111,7 @@ Item {
     property var settingsPrefs: null
     property var settingsCalendar: null
     property var settingsAppConfig: null
+    property var settingsUpdater: null
     property var settingsBlur: null
 
     function showSettings() {
@@ -1690,6 +1691,7 @@ Item {
             prefs: island.settingsPrefs
             calendar: island.settingsCalendar
             appConfig: island.settingsAppConfig
+            updater: island.settingsUpdater
             blur: island.settingsBlur
             weatherKind: island.weatherKind
             weatherTemperature: island.weather?.temperature ?? NaN

@@ -326,6 +326,14 @@ Window {
         onTriggered: if (source.player) MprisSeeks.askPosition(source.player.identity || "", source.player.track || "")
     }
 
+    Connections {
+        target: AppUpdater
+        function onUpdateAvailable(version) {
+            root.queueAlert({ kind: "notification", app: "TABLETKA", title: qsTr("Update available"),
+                              body: qsTr("Version %1 · Open Settings → Updates").arg(version) }, 6000)
+        }
+    }
+
     Island {
         id: island
         anchors.horizontalCenter: parent.horizontalCenter
@@ -433,6 +441,7 @@ Window {
         settingsPrefs: prefs
         settingsCalendar: calendarSource
         settingsAppConfig: AppConfig
+        settingsUpdater: AppUpdater
         settingsBlur: blurSettings
         onSettingsOpenChanged: {
             InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)

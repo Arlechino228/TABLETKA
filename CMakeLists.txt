@@ -3,11 +3,40 @@ project(dynamic-island LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(TABLETKA_VERSION "1.1.0-dev.1" CACHE STRING "TABLETKA Semantic Version")
+set(TABLETKA_UPDATE_PUBLIC_KEY "" CACHE STRING "Raw Ed25519 public key as 64 hex digits")
+if(TABLETKA_UPDATE_PUBLIC_KEY)
+    string(LENGTH "${TABLETKA_UPDATE_PUBLIC_KEY}" tabletka_key_length)
+    if(NOT tabletka_key_length EQUAL 64 OR NOT TABLETKA_UPDATE_PUBLIC_KEY MATCHES "^[0-9a-fA-F]+$")
+        message(FATAL_ERROR "TABLETKA_UPDATE_PUBLIC_KEY must contain 64 hex digits")
+    endif()
+endif()
+if(NOT TABLETKA_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+([-+][0-9A-Za-z.+-]+)?$")
+    message(FATAL_ERROR "TABLETKA_VERSION must be a Semantic Version without the v prefix")
+endif()
+configure_file(src/updateproduct.h.in updateproduct.h @ONLY)
 
 # Qt dependencies shared by the application and its tests.
 find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickTest Network Widgets ShaderTools Concurrent Test)
 find_package(KF6CalendarCore REQUIRED)
+find_package(OpenSSL 1.1.1 REQUIRED COMPONENTS Crypto)
+find_package(LibArchive REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
+
+add_library(tabletka_update_verification STATIC src/updateverification.cpp src/updateverification.h)
+target_include_directories(tabletka_update_verification PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(tabletka_update_verification PUBLIC Qt6::Core PRIVATE OpenSSL::Crypto)
+set_target_properties(tabletka_update_verification PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+qt_add_executable(tabletka-update-helper src/updatehelper.cpp)
+target_link_libraries(tabletka-update-helper PRIVATE tabletka_update_verification LibArchive::LibArchive)
+if(WIN32)
+    set_target_properties(tabletka-update-helper PROPERTIES WIN32_EXECUTABLE ON)
+    target_compile_definitions(tabletka-update-helper PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(MSVC)
+        target_compile_options(tabletka-update-helper PRIVATE /utf-8)
+    endif()
+endif()
 
 # Select the existing Linux backend, including its desktop integration.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -118,6 +147,7 @@ qt_add_qml_module(dynamic-island
     ${tabletka_qml_options}
     RESOURCES qml/fan.svg qml/charging.svg qml/raindrop.svg qml/snowflake.svg
     SOURCES
+        src/appupdater.h src/appupdater.cpp
         src/notesstore.h src/notesstore.cpp
         src/covercolor.h src/covercolor.cpp
         src/notificationlog.h src/notificationlog.cpp
@@ -132,7 +162,7 @@ qt_add_qml_module(dynamic-island
 target_include_directories(dynamic-island PRIVATE src ${tabletka_platform_include_dir})
 qt_add_shaders(dynamic-island "shaders" PREFIX "/" FILES shaders/aurora.frag shaders/wave.frag shaders/fireflies.frag)
 target_link_libraries(dynamic-island PRIVATE
-    Qt6::Widgets Qt6::Quick Qt6::Network Qt6::Concurrent KF6::CalendarCore
+    Qt6::Widgets Qt6::Quick Qt6::Network Qt6::Concurrent KF6::CalendarCore tabletka_update_verification
     ${tabletka_clipboard_libraries}
     ${tabletka_platform_libraries}
 )
@@ -149,6 +179,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 enable_testing()
+
+qt_add_executable(tst_updateverification tests/cpp/tst_updateverification.cpp)
+target_link_libraries(tst_updateverification PRIVATE Qt6::Test tabletka_update_verification)
+set_property(TARGET tst_updateverification PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME cpp_updateverification COMMAND tst_updateverification)
 
 qt_add_executable(tst_notes tests/cpp/tst_notes.cpp src/notesstore.cpp src/notesstore.h)
 target_include_directories(tst_notes PRIVATE src)

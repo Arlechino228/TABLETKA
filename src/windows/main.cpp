@@ -1,6 +1,8 @@
 #include "audio.h"
 #include "desktopservices.h"
 #include "systemservices.h"
+#include "updateproduct.h"
+#include "updateverification.h"
 
 #include <KIconTheme>
 #include <QAbstractNativeEventFilter>
@@ -69,6 +71,7 @@ int main(int argc, char *argv[])
         return 1;
     app.setApplicationName(QStringLiteral("TABLETKA"));
     app.setApplicationDisplayName(QStringLiteral("TABLETKA"));
+    app.setApplicationVersion(QStringLiteral(TABLETKA_VERSION));
     app.setWindowIcon(QIcon(QStringLiteral(":/tabletka.ico")));
 
     QQmlApplicationEngine engine;
@@ -134,6 +137,9 @@ int main(int argc, char *argv[])
     const auto acNotifications = RegisterPowerSettingNotification(hwnd, &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
     const auto batteryNotifications = RegisterPowerSettingNotification(hwnd, &GUID_BATTERY_PERCENTAGE_REMAINING, DEVICE_NOTIFY_WINDOW_HANDLE);
     QMetaObject::invokeMethod(window, "updateInputRegion", Qt::DirectConnection);
+    QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&app] {
+        QTimer::singleShot(1000, &app, Update::acknowledgeStartup);
+    }, Qt::SingleShotConnection);
     window->show();
 
     QSystemTrayIcon tray(app.windowIcon());

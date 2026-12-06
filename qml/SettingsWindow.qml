@@ -14,6 +14,7 @@ FocusScope {
     property var calendar: null
     // The AppConfig singleton; passed in so the window also loads without the C++ module (tests).
     property var appConfig: null
+    property var updater: null
     // BlurSettings: KWin's blur strength. Passed in, like appConfig, so tests load without it.
     property var blur: null
     signal tourRequested()
@@ -116,7 +117,8 @@ FocusScope {
             { label: "Weather", shortLabel: "We", icon: "weather-few-clouds" },
             { label: "Character", shortLabel: "Ch", icon: "face-smile" },
             { label: "Effects", shortLabel: "Ef", icon: "preferences-desktop-effects" },
-            { label: "General", shortLabel: "Ge", icon: "preferences-system" }
+            { label: "General", shortLabel: "Ge", icon: "preferences-system" },
+            { label: qsTr("Updates"), shortLabel: "Up", icon: "system-software-update" }
     ]
 
     Rectangle {
@@ -1453,6 +1455,87 @@ FocusScope {
                         text: "Your calendars and animation file are kept."
                         opacity: 0.7
                         font: Kirigami.Theme.smallFont
+                    }
+                }
+            }
+            Page {
+                title: qsTr("Updates")
+                enabled: win.updater !== null
+                QQC.Label {
+                    text: qsTr("Current version: %1").arg(win.updater?.currentVersion ?? "")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    PillButton {
+                        text: qsTr("Check for updates")
+                        enabled: !!win.updater && !win.updater.busy && !win.updater.ready
+                        onClicked: win.updater.check()
+                    }
+                    PillButton {
+                        text: qsTr("Download")
+                        visible: !!win.updater?.canDownload
+                        onClicked: win.updater.download()
+                    }
+                    PillButton {
+                        text: qsTr("Install and restart")
+                        visible: !!win.updater?.ready && !!win.updater?.canInstall
+                        enabled: !win.updater?.busy
+                        onClicked: win.updater.install()
+                    }
+                }
+                QQC.Label {
+                    Layout.fillWidth: true
+                    text: win.updater?.status ?? ""
+                    wrapMode: Text.Wrap
+                }
+                QQC.ProgressBar {
+                    Layout.fillWidth: true
+                    visible: !!win.updater?.busy && value > 0
+                    value: win.updater?.progress ?? 0
+                }
+                QQC.Label {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: win.updater?.availableVersion ? qsTr("Changes in %1").arg(win.updater.availableVersion) : ""
+                    font.bold: true
+                }
+                QQC.Label {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: win.updater?.notes ?? ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                }
+                Kirigami.FormLayout {
+                    Layout.fillWidth: true
+                    QQC.ComboBox {
+                        Kirigami.FormData.label: qsTr("Update channel:")
+                        model: [qsTr("Stable"), qsTr("Beta"), qsTr("Development")]
+                        enabled: !win.updater?.busy
+                        currentIndex: win.updater?.channel ?? 0
+                        onActivated: win.updater.channel = currentIndex
+                    }
+                    QQC.CheckBox {
+                        text: qsTr("Automatic update check")
+                        checked: !!win.updater?.automaticCheck
+                        onToggled: win.updater.automaticCheck = checked
+                    }
+                    QQC.CheckBox {
+                        text: qsTr("Automatic download")
+                        enabled: !!win.updater?.canInstall
+                        checked: !!win.updater?.automaticDownload
+                        onToggled: win.updater.automaticDownload = checked
+                    }
+                    QQC.CheckBox {
+                        text: qsTr("Automatic installation and restart")
+                        enabled: !!win.updater?.canInstall
+                        checked: !!win.updater?.automaticInstall
+                        onToggled: win.updater.automaticInstall = checked
+                    }
+                    QQC.CheckBox {
+                        text: qsTr("Update notifications")
+                        checked: !!win.updater?.notifications
+                        onToggled: win.updater.notifications = checked
                     }
                 }
             }

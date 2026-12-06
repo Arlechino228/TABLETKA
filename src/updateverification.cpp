@@ -1,0 +1,169 @@
+#include "updateverification.h"
+#include "updateproduct.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSettings>
+#include <memory>
+#include <openssl/evp.h>
+
+namespace {
+bool numeric(const QString &value)
+{
+    static const QRegularExpression digits(QStringLiteral("\\A[0-9]+\\z"));
+    return digits.match(value).hasMatch();
+}
+
+int compareNumber(const QString &left, const QString &right)
+{
+    if (left.size() != right.size())
+        return left.size() > right.size() ? 1 : -1;
+    return QString::compare(left, right, Qt::CaseSensitive);
+}
+}
+
+namespace Update {
+Version Version::parse(QString text)
+{
+    if (text.startsWith(QLatin1Char('v')))
+        text.remove(0, 1);
+    static const QRegularExpression version(QStringLiteral(
+        "\\A(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)"
+        "(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?"
+        "(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?\\z"));
+    const auto match = version.match(text);
+    if (!match.hasMatch())
+        return {};
+    Version result{{match.captured(1), match.captured(2), match.captured(3)},
+                   match.captured(4).split(QLatin1Char('.'), Qt::SkipEmptyParts)};
+    for (const auto &part : result.pre) {
+        if (part.size() > 1 && part.startsWith(QLatin1Char('0')) && numeric(part))
+            return {};
+    }
+    return result;
+}
+
+int Version::compare(const Version &other) const
+{
+    for (int i = 0; i < 3; ++i) {
+        if (const int result = compareNumber(core.at(i), other.core.at(i)); result != 0)
+            return result;
+    }
+    if (pre.isEmpty() != other.pre.isEmpty())
+        return pre.isEmpty() ? 1 : -1;
+    for (qsizetype i = 0; i < qMin(pre.size(), other.pre.size()); ++i) {
+        const auto &left = pre.at(i);
+        const auto &right = other.pre.at(i);
+        const bool leftNumeric = numeric(left);
+        const bool rightNumeric = numeric(right);
+        if (leftNumeric != rightNumeric)
+            return leftNumeric ? -1 : 1;
+        const int result = leftNumeric ? compareNumber(left, right) : QString::compare(left, right);
+        if (result != 0)
+            return result;
+    }
+    return (pre.size() > other.pre.size()) - (pre.size() < other.pre.size());
+}
+
+int Version::channel() const
+{
+    if (pre.isEmpty())
+        return 0;
+    return pre.first() == QStringLiteral("beta") || pre.first() == QStringLiteral("rc") ? 1 : 2;
+}
+
+bool verifySignature(const QByteArray &manifest, const QByteArray &signature, const QByteArray &key)
+{
+    if (key.size() != 32 || signature.size() != 64 || manifest.isEmpty())
+        return false;
+    const std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> publicKey(
+        EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr,
+                                   reinterpret_cast<const unsigned char *>(key.constData()), key.size()), EVP_PKEY_free);
+    const std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+    return publicKey && context && EVP_DigestVerifyInit(context.get(), nullptr, nullptr, nullptr, publicKey.get()) == 1
+        && EVP_DigestVerify(context.get(), reinterpret_cast<const unsigned char *>(signature.constData()), signature.size(),
+                            reinterpret_cast<const unsigned char *>(manifest.constData()), manifest.size()) == 1;
+}
+
+Package package(const QByteArray &manifest, const QString &version, const QString &name)
+{
+    const auto root = QJsonDocument::fromJson(manifest).object();
+    if (root.value(QStringLiteral("schema")).toInt() != 1
+        || root.value(QStringLiteral("version")).toString() != version)
+        return {};
+    const auto entry = root.value(QStringLiteral("packages")).toObject().value(name).toObject();
+    const auto hash = entry.value(QStringLiteral("sha256")).toString();
+    const auto size = entry.value(QStringLiteral("size")).toInteger();
+    static const QRegularExpression sha256(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    if (size <= 0 || size > 1024LL * 1024 * 1024 || !sha256.match(hash).hasMatch())
+        return {};
+    return {QByteArray::fromHex(hash.toLatin1()), size};
+}
+
+bool verifyFile(const QString &path, const Package &expected)
+{
+    QFile file(path);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    return expected.size > 0 && file.size() == expected.size && file.open(QIODevice::ReadOnly)
+        && hash.addData(&file) && hash.result() == expected.digest;
+}
+
+QString packageName(const QString &mode)
+{
+#ifdef Q_PROCESSOR_X86_64
+#ifdef Q_OS_WIN
+    return mode == QStringLiteral("inno") ? QStringLiteral("TABLETKA-Setup-x64.exe")
+                                           : QStringLiteral("TABLETKA-Portable-x64.zip");
+#else
+    Q_UNUSED(mode)
+    return QStringLiteral("TABLETKA-Linux-x86_64.tar.gz");
+#endif
+#else
+    Q_UNUSED(mode)
+    return {};
+#endif
+}
+
+QString installMode(const QString &directory)
+{
+    const QDir root(directory);
+    const QFileInfo target(directory);
+    if (!target.isWritable() || target.isSymLink() || target.isJunction()
+        || !QFileInfo(root.absoluteFilePath(QStringLiteral(".."))).isWritable())
+        return {};
+    const auto marked = [&root](const QString &name) {
+        QFile marker(root.filePath(name));
+        return !QFileInfo(marker).isSymLink() && marker.open(QIODevice::ReadOnly)
+            && marker.read(32).trimmed() == "TABLETKA";
+    };
+#ifdef Q_OS_WIN
+    if (marked(QStringLiteral("tabletka.inno"))) {
+        const QSettings registration(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TABLETKA_is1"),
+                                     QSettings::Registry64Format);
+        const auto location = QDir::cleanPath(QDir::fromNativeSeparators(
+            registration.value(QStringLiteral("InstallLocation")).toString()));
+        return location.compare(root.absolutePath(), Qt::CaseInsensitive) == 0 ? QStringLiteral("inno") : QString();
+    }
+#endif
+    if (marked(QStringLiteral("tabletka.portable")))
+        return QStringLiteral("portable");
+    return {};
+}
+
+void acknowledgeStartup()
+{
+    const auto args = QCoreApplication::arguments();
+    const auto index = args.indexOf(QStringLiteral("--update-health"));
+    if (index < 0 || index + 2 >= args.size() || args.at(index + 2) != QStringLiteral(TABLETKA_VERSION))
+        return;
+    QFile marker(args.at(index + 1));
+    if (!marker.exists() && marker.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        marker.write(TABLETKA_VERSION);
+}
+}

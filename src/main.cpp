@@ -2,6 +2,9 @@
 #include <QApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QTimer>
+#include "updateproduct.h"
+#include "updateverification.h"
 
 int main(int argc, char *argv[])
 {
@@ -10,6 +13,7 @@ int main(int argc, char *argv[])
     // KGlobalAccel files the shortcut under this app in System Settings → Shortcuts.
     app.setDesktopFileName(QStringLiteral("dynamic-island"));
     app.setApplicationDisplayName(QStringLiteral("TABLETKA"));
+    app.setApplicationVersion(QStringLiteral(TABLETKA_VERSION));
 
     // Leave the desktop service running if its surface is temporarily hidden.
     app.setQuitOnLastWindowClosed(false);
@@ -29,6 +33,9 @@ int main(int argc, char *argv[])
     layer->setExclusiveZone(-1);
     layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
     layer->setMargins({0, 0, 0, 0});
+    QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&app] {
+        QTimer::singleShot(1000, &app, Update::acknowledgeStartup);
+    }, Qt::SingleShotConnection);
     window->show();
 
     return app.exec();
