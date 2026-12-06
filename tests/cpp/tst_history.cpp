@@ -29,11 +29,14 @@ private Q_SLOTS:
         const QString path = dir.filePath(QStringLiteral("notifications.json"));
         NotificationLog log(path);
         log.save({});
-        const auto other = QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther
-            | QFileDevice::WriteOther | QFileDevice::ExeOther | QFileDevice::ExeOwner;
         const auto perms = QFile::permissions(path);
         QVERIFY(perms.testFlag(QFileDevice::ReadOwner) && perms.testFlag(QFileDevice::WriteOwner));
+#ifndef Q_OS_WIN
+        // Windows profile files inherit Windows ACLs, rather than Unix mode bits.
+        const auto other = QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther
+            | QFileDevice::WriteOther | QFileDevice::ExeOther | QFileDevice::ExeOwner;
         QVERIFY(!(perms & other));
+#endif
     }
 
     void testCorruptFile()

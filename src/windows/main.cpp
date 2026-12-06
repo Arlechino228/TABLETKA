@@ -62,6 +62,8 @@ int main(int argc, char *argv[])
 {
     const Apartment apartment;
     KIconTheme::initTheme();
+    // TABLETKA supplies its own backgrounds and content items for Quick Controls.
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     QApplication app(argc, argv);
     if (!apartment.initialized)
         return 1;

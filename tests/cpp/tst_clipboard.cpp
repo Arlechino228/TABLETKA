@@ -188,8 +188,11 @@ private Q_SLOTS:
         ClipboardHistory again(dir.path(), false);
         QCOMPARE(again.items().size(), 1);
         QCOMPARE(textAt(again, 0), QStringLiteral("pinned one"));
+#ifndef Q_OS_WIN
+        // QFile's Windows permission flags do not represent the profile ACL.
         const QFile::Permissions perms = QFile::permissions(dir.filePath(QStringLiteral("history.json")));
         QCOMPARE(perms & (QFileDevice::ReadGroup | QFileDevice::ReadOther), QFileDevice::Permissions());
+#endif
     }
 };
 

@@ -107,12 +107,19 @@ try {
     $env:QT_PLUGIN_PATH = $null
     $env:QT_FORCE_STDERR_LOGGING = '1'
     $startupLog = Join-Path $staging startup.log
-    $app = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WorkingDirectory $payload `
-        -RedirectStandardError $startupLog -PassThru
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $exe
+    $startInfo.Arguments = '--smoke-test'
+    $startInfo.WorkingDirectory = $payload
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardError = $true
+    $app = [System.Diagnostics.Process]::Start($startInfo)
+    $stderr = $app.StandardError.ReadToEndAsync()
     if (-not $app.WaitForExit(30000)) {
-        Stop-Process -Id $app.Id
+        $app.Kill()
         throw 'Packaged application did not finish its startup test.'
     }
+    $stderr.GetAwaiter().GetResult() | Set-Content -LiteralPath $startupLog -Encoding UTF8
     Get-Content -LiteralPath $startupLog
     if ($app.ExitCode -ne 0) { throw "Packaged application exited with code $($app.ExitCode)." }
 } finally {

@@ -84,7 +84,7 @@ For Windows 10 x64 (1809 or later) and Windows 11 x64, use the Windows x64 build
 
 Git, Node.js, Python, CMake, Qt and Visual Studio are needed only as applicable to development. End users can run either package without installing those tools.
 
-The native Windows backend targets Windows 10 x64 (version 1809 or later) and Windows 11 x64. These are build targets. A native MSVC build and hardware verification are still pending. [Qt 6.8 platform requirements](https://doc.qt.io/qt-6.8/windows.html) · [Windows media session requirements](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
+The native Windows backend targets Windows 10 x64 (version 1809 or later) and Windows 11 x64. The MSVC Release build has run on Windows 11. Hardware-dependent features and Windows 10 compatibility still need verification on representative devices. [Qt 6.8 platform requirements](https://doc.qt.io/qt-6.8/windows.html) · [Windows media session requirements](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
 
 #### Build and run with MSVC
 

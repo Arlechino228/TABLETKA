@@ -185,10 +185,11 @@ if(WIN32)
         set_property(TARGET ${test_target} PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     endforeach()
     find_program(QMLTESTRUNNER qmltestrunner HINTS ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS} REQUIRED)
-    foreach(suite IN ITEMS logic pixelcat weather)
+    foreach(suite IN ITEMS logic mixer pixelcat prefs settings weather)
         add_test(NAME qml_${suite} COMMAND ${QMLTESTRUNNER} -input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_${suite}.qml")
-        set_tests_properties(qml_${suite} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+        set_tests_properties(qml_${suite} PROPERTIES ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
     endforeach()
 endif()
 
