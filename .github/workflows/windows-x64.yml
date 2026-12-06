@@ -10,7 +10,7 @@ on:
     inputs:
       version:
         type: string
-        default: '1.1.0-dev.1'
+        default: '1.1.0-dev.2'
 
 permissions:
   contents: read
@@ -53,7 +53,7 @@ jobs:
           exit $installer.ExitCode
       - name: Build, test and package
         env:
-          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.1.0-dev.1' }}
+          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.1.0-dev.2' }}
           TABLETKA_UPDATE_PUBLIC_KEY: ${{ vars.TABLETKA_UPDATE_PUBLIC_KEY }}
         run: |
           $ErrorActionPreference = 'Stop'

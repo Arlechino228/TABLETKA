@@ -3,7 +3,7 @@ project(dynamic-island LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(TABLETKA_VERSION "1.1.0-dev.1" CACHE STRING "TABLETKA Semantic Version")
+set(TABLETKA_VERSION "1.1.0-dev.2" CACHE STRING "TABLETKA Semantic Version")
 set(TABLETKA_UPDATE_PUBLIC_KEY "" CACHE STRING "Raw Ed25519 public key as 64 hex digits")
 if(TABLETKA_UPDATE_PUBLIC_KEY)
     string(LENGTH "${TABLETKA_UPDATE_PUBLIC_KEY}" tabletka_key_length)
