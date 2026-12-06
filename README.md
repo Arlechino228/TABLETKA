@@ -82,7 +82,7 @@ The native Windows backend targets Windows 10 x64 (version 1809 or later) and Wi
 #### Build and run with MSVC
 
 1. Install Visual Studio 2022 with **Desktop development with C++**, the x64 MSVC tools, a Windows SDK with C++/WinRT headers (10.0.22621.0 or later), and CMake 3.24 or later. [C++/WinRT setup](https://learn.microsoft.com/en-us/windows/apps/develop/cpp-winrt/get-started)
-2. Use a single MSVC x64 dependency prefix with Qt 6.8 or newer, Qt Declarative and Shader Tools, KF6 Kirigami and KF6 KCalendarCore. KDE Craft is one way to provision those dependencies. In its x64 MSVC shell, run `craft kirigami` and `craft kcalendarcore`. Install any missing Qt modules from the same Craft prefix. [KDE Craft setup](https://develop.kde.org/docs/getting-started/building/craft/craft-windows/)
+2. Use a single MSVC x64 dependency prefix with Qt 6.8 or newer, Qt Declarative and Shader Tools, KF6 Kirigami, KCalendarCore and KIconThemes, plus Breeze icons. KDE Craft is one way to provision those dependencies. In its x64 MSVC shell, run `craft kirigami kcalendarcore kiconthemes breeze-icons`. Install any missing Qt modules from the same Craft prefix. [KDE Craft setup](https://develop.kde.org/docs/getting-started/building/craft/craft-windows/) · [Kirigami icons on Windows](https://develop.kde.org/docs/getting-started/kirigami/platforms-windows/#shipping-icons)
 3. In the Craft shell (or an x64 Developer PowerShell configured for your dependency prefix), run from the root of your local `develop-windows` checkout. Adjust the prefix if Craft is installed elsewhere.
 
 ```powershell

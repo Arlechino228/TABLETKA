@@ -71,6 +71,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
 elseif(WIN32)
     find_package(KF6Kirigami REQUIRED)
+    find_package(KF6IconThemes REQUIRED)
     set(tabletka_platform_entry_point src/windows/main.cpp)
     set(tabletka_platform_include_dir src/windows)
     set(tabletka_media_players qml/windows/MprisPlayers.qml)
@@ -87,7 +88,7 @@ elseif(WIN32)
         src/audiospectrum.h src/windows/audiospectrum.cpp
         src/windows/systemservices.h
     )
-    set(tabletka_platform_libraries KF6::Kirigami PowrProf User32 Gdi32 Ole32 Uuid WindowsApp)
+    set(tabletka_platform_libraries KF6::Kirigami KF6::IconThemes PowrProf User32 Gdi32 Ole32 Uuid WindowsApp)
     # The source tree also contains Plasma-only QML files for the Linux build.
     set(tabletka_qml_options NO_IMPORT_SCAN)
 else()

@@ -2,9 +2,11 @@
 #include "desktopservices.h"
 #include "systemservices.h"
 
+#include <KIconTheme>
 #include <QAbstractNativeEventFilter>
 #include <QApplication>
 #include <QEvent>
+#include <QIcon>
 #include <QMenu>
 #include <QPointer>
 #include <QQmlApplicationEngine>
@@ -60,6 +62,7 @@ private:
 int main(int argc, char *argv[])
 {
     const Apartment apartment;
+    KIconTheme::initTheme();
     QApplication app(argc, argv);
     if (!apartment.initialized)
         return 1;
@@ -124,7 +127,7 @@ int main(int argc, char *argv[])
     QMetaObject::invokeMethod(window, "updateInputRegion", Qt::DirectConnection);
     window->show();
 
-    QSystemTrayIcon tray(app.style()->standardIcon(QStyle::SP_ComputerIcon));
+    QSystemTrayIcon tray(QIcon::fromTheme(QStringLiteral("media-playback-start"), app.style()->standardIcon(QStyle::SP_ComputerIcon)));
     QMenu menu;
     if (trayAvailable) {
         app.setQuitOnLastWindowClosed(false);
