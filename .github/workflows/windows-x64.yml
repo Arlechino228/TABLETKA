@@ -35,7 +35,7 @@ jobs:
           $prefix = "$PWD/build/craft"
           $bootstrap = "$PWD/build/tooling/CraftBootstrap.py"
           $env:CRAFT_LOG_FILE = "$PWD/build/tooling/craft.log"
-          Invoke-WebRequest -UseBasicParsing https://invent.kde.org/packaging/craft/-/raw/master/setup/CraftBootstrap.py -OutFile $bootstrap
+          Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/KDE/craft/master/setup/CraftBootstrap.py -OutFile $bootstrap
           @('1', "$PWD/build/craft-short", '1', '1') | python $bootstrap --prefix $prefix --branch master
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python "$prefix/craft/bin/craft.py" libs/qt6/qtbase libs/qt6/qtdeclarative libs/qt6/qtshadertools libs/qt6/qttools kde/frameworks/tier1/kirigami kde/frameworks/tier1/kcalendarcore kde/frameworks/tier3/kiconthemes kde/frameworks/tier1/breeze-icons
