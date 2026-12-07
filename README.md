@@ -22,7 +22,7 @@ Arch Linux and Manjaro KDE are recommended.
 ### 1. Install dependencies
 
 ```bash
-sudo pacman -Syu --needed base-devel git cmake ninja pkgconf \
+sudo pacman -Syu --needed base-devel git cmake ninja pkgconf openssl libarchive \
   qt6-base qt6-declarative qt6-shadertools qt6-tools qt6-wayland \
   kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem kservice kio \
   kirigami layer-shell-qt plasma-workspace plasma-pa dbus libpulse polkit
@@ -60,10 +60,11 @@ cmake --install build-local --component Desktop
 Open TABLETKA from the KDE application menu or pin it to the task manager. The tray menu
 also opens settings, restores visibility or interaction, and restarts or quits the app.
 In **General**, enable **Start at login** if desired. To uninstall, disable **Start at login**,
-quit TABLETKA, and remove the three installed files:
+quit TABLETKA, and remove the four installed files:
 
 ```bash
 rm -- "$HOME/.local/bin/dynamic-island" \
+  "$HOME/.local/bin/tabletka-update-helper" \
   "$HOME/.local/share/applications/dynamic-island.desktop" \
   "$HOME/.local/share/icons/hicolor/scalable/apps/tabletka.svg"
 ```
@@ -125,6 +126,16 @@ the previous Smart Behavior when closed.
   `15% din 240`. In **All**, use `app:`, `file:`, `settings:` or `calc:`
   to limit the search to one provider.
 
+#### TABLETKA Update Center
+
+Open **Settings → Updates** to check for signed TABLETKA releases, choose a channel,
+review changes and download an update. Installation requires confirmation.
+The Linux installer applies to user-local CMake installs and leaves distribution
+packages under their original package manager. Builds without a configured Ed25519
+public key refuse release offers. The source-build version defaults to
+`0.0.0-dev.0`. See the [Update Center guide](docs/application-updates.md)
+for compatibility, packaging, signing and rollback.
+
 ### 6. Install system-wide (optional)
 
 ```bash
@@ -160,7 +171,7 @@ dbus-run-session -- ctest --test-dir build --output-on-failure
 Known test issue on the Manjaro / Qt 6.12 test environment:
 `cpp_poweractions` discovers three mock power actions where the test expects
 five. The same failure was reproduced on commit `226956a`, before TABLETKA
-Search. The test stays enabled.
+Search, and is still present in the Linux Update Center test run. The test stays enabled.
 
 
 ---
@@ -180,7 +191,7 @@ Search. The test stays enabled.
 ### 1. Установка зависимостей
 
 ```bash
-sudo pacman -Syu --needed base-devel git cmake ninja pkgconf \
+sudo pacman -Syu --needed base-devel git cmake ninja pkgconf openssl libarchive \
   qt6-base qt6-declarative qt6-shadertools qt6-tools qt6-wayland \
   kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem kservice kio \
   kirigami layer-shell-qt plasma-workspace plasma-pa dbus libpulse polkit
@@ -218,7 +229,7 @@ cmake --install build-local --component Desktop
 Запускайте TABLETKA через меню приложений KDE или закрепите её в диспетчере задач.
 Из системного лотка можно открыть настройки, вернуть видимость или управление
 мышью, перезапустить или закрыть приложение. Автозапуск включается в разделе
-**General**. Для удаления отключите автозапуск, закройте TABLETKA и удалите три
+**General**. Для удаления отключите автозапуск, закройте TABLETKA и удалите четыре
 файла, перечисленные в английской инструкции.
 
 #### Smart Behavior
