@@ -24,7 +24,7 @@ Arch Linux and Manjaro KDE are recommended.
 ```bash
 sudo pacman -Syu --needed base-devel git cmake ninja pkgconf \
   qt6-base qt6-declarative qt6-shadertools qt6-tools qt6-wayland \
-  kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem \
+  kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem kservice kio \
   kirigami layer-shell-qt plasma-workspace plasma-pa dbus libpulse polkit
 ```
 
@@ -93,6 +93,38 @@ the preferred position. If a combination is occupied, TABLETKA tries adding
 **System Settings → Shortcuts → TABLETKA**. You can also open settings from
 the launcher or the tray.
 
+#### TABLETKA Search
+
+Open **TABLETKA Search** in the island from the dashboard, the KDE launcher’s
+**Search** action, or **Meta+Alt+Space**. If the combination is occupied,
+TABLETKA tries **Meta+Alt+Shift+Space**. See the assigned shortcut in
+**Settings → Search** and change it in **KDE System Settings → Shortcuts → TABLETKA**.
+Search temporarily gives the island keyboard and pointer focus and restores
+the previous Smart Behavior when closed.
+
+| Key | Action |
+| --- | --- |
+| Tab / Shift+Tab | Switch categories |
+| ↑ / ↓ | Select a result |
+| Enter | Open the result or copy a calculation |
+| Ctrl+C | Copy a file path or calculation result |
+| Esc | Close Search or cancel a power confirmation |
+
+- **Apps** searches names, descriptions and keywords in KDE’s desktop-entry
+  catalog, with fuzzy matching. Star apps to save favorites, drag to reorder
+  them, and manage or clear optional recent launches in Search settings.
+- **Files** searches file and folder names and extensions. Open a file,
+  open its containing folder, or copy its path. Hidden files are excluded
+  by default. Install the optional `baloo` package before building to enable
+  index lookup. The bounded fallback searches the configured directories
+  or Desktop, Documents and Downloads.
+- **System** opens KDE settings and TABLETKA tools such as Timer, Notes,
+  Hardware Control and Smart Behavior. Sleep, Restart and Shutdown require
+  confirmation.
+- **Calculator** accepts expressions such as `sqrt(144)`, `2^8` and
+  `15% din 240`. In **All**, use `app:`, `file:`, `settings:` or `calc:`
+  to limit the search to one provider.
+
 ### 6. Install system-wide (optional)
 
 ```bash
@@ -119,6 +151,18 @@ If installed system-wide, repeat `sudo cmake --install build`.
 
 Hardware control availability depends on the laptop model and system permissions.
 
+### Tests
+
+```bash
+dbus-run-session -- ctest --test-dir build --output-on-failure
+```
+
+Known test issue on the Manjaro / Qt 6.12 test environment:
+`cpp_poweractions` discovers three mock power actions where the test expects
+five. The same failure was reproduced on commit `226956a`, before TABLETKA
+Search. The test stays enabled.
+
+
 ---
 
 ## Русский
@@ -138,7 +182,7 @@ Hardware control availability depends on the laptop model and system permissions
 ```bash
 sudo pacman -Syu --needed base-devel git cmake ninja pkgconf \
   qt6-base qt6-declarative qt6-shadertools qt6-tools qt6-wayland \
-  kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem \
+  kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem kservice kio \
   kirigami layer-shell-qt plasma-workspace plasma-pa dbus libpulse polkit
 ```
 
@@ -192,6 +236,19 @@ cmake --install build-local --component Desktop
 настраивается отдельно. Adaptive Position получает геометрию окон от KWin и
 распознаёт браузеры по идентификаторам приложений. Сочетания клавиш можно
 посмотреть в Smart Behavior и изменить в **Параметры системы → Комбинации клавиш → TABLETKA**.
+
+#### TABLETKA Search
+
+Поиск открывается из панели TABLETKA, действием **Search** в меню KDE или
+сочетанием **Meta+Alt+Space**. При конфликте приложение пробует
+**Meta+Alt+Shift+Space**. Фактическое сочетание видно в разделе **Settings → Search**.
+
+Поиск объединяет приложения, файлы и каталоги, настройки, действия TABLETKA
+и калькулятор. Поддерживаются избранное, история запусков и префиксы
+`app:`, `file:`, `settings:`, `calc:`. **Tab** меняет категорию, **↑/↓**
+выбирают результат, **Enter** открывает его, **Ctrl+C** копирует путь или
+результат вычисления, **Esc** закрывает поиск. Для поиска по индексу KDE
+установите необязательный пакет `baloo` перед сборкой.
 
 ### 6. Установка в систему (необязательно)
 
