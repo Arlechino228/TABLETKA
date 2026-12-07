@@ -2,8 +2,28 @@
 Type=Application
 Name=TABLETKA
 Comment=Music, alerts and quick tools in a notch at the top of the screen
-Exec=@CMAKE_INSTALL_FULL_BINDIR@/dynamic-island
-Icon=media-playback-start
+Exec="@CMAKE_INSTALL_FULL_BINDIR@/dynamic-island"
+Icon=tabletka
 Terminal=false
 X-KDE-autostart-after=panel
 X-KDE-DBUS-Restricted-Interfaces=org.kde.kwin.ColorPicker
+StartupNotify=false
+StartupWMClass=dynamic-island
+Categories=Utility;Qt;KDE;
+Actions=Settings;Toggle;Restart;Quit;
+
+[Desktop Action Settings]
+Name=Open Settings
+Exec="@CMAKE_INSTALL_FULL_BINDIR@/dynamic-island" --settings
+
+[Desktop Action Toggle]
+Name=Toggle Visibility
+Exec="@CMAKE_INSTALL_FULL_BINDIR@/dynamic-island" --toggle
+
+[Desktop Action Restart]
+Name=Restart TABLETKA
+Exec="@CMAKE_INSTALL_FULL_BINDIR@/dynamic-island" --restart
+
+[Desktop Action Quit]
+Name=Quit TABLETKA
+Exec="@CMAKE_INSTALL_FULL_BINDIR@/dynamic-island" --quit

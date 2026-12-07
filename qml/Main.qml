@@ -2,14 +2,38 @@ import QtQuick
 import org.kde.kirigami as Kirigami
 import Island
 import "logic.js" as L
+import "smartbehavior.js" as S
 
 Window {
     id: root
 
-    width: Math.min(900, screen?.width || 900)
-    // Keep the layer surface stable as the island morphs. Only the island is in its input region.
-    height: Math.min(760, screen?.height || 760, screen?.desktopAvailableHeight || 760)
-    visible: false
+    property bool configured: false
+    readonly property bool fullSurface: smart.current.position !== 0
+    width: fullSurface ? (screen?.width || 900) : Math.min(900, screen?.width || 900)
+    height: fullSurface ? (screen?.height || 760) : Math.min(760, screen?.height || 760, screen?.desktopAvailableHeight || 760)
+    visible: configured && (!smart.hidden || island.opacity > 0) && !smart.target.protected && !smart.target.browserUnsafe
+    readonly property real classicGap: prefs.shape.topGap < 0 ? 6 * island.pillAmount : Math.max(0, Math.min(72, prefs.shape.topGap))
+    readonly property rect outputArea: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
+    readonly property rect availableArea: {
+        // Read attached geometry to invalidate this binding after panel/output changes.
+        const desktopWidth = screen?.desktopAvailableWidth
+        const desktopHeight = screen?.desktopAvailableHeight
+        const f = fullScreen.foreground
+        const work = f.areas?.[screen?.name] ?? InputRegion.workArea(root)
+        return work.width > 0 && work.height > 0 ? Qt.rect(work.x, work.y, work.width, work.height) : outputArea
+    }
+    readonly property int zone: smart.exclusiveZone
+    onZoneChanged: if (configured) InputRegion.reserve(root, zone)
+    onConfiguredChanged: if (configured) {
+        InputRegion.reserve(root, zone)
+        updateInputRegion()
+    }
+    readonly property rect islandPlacement: {
+        const area = smart.adaptive && !smart.reveal ? availableArea : outputArea
+        const at = S.placement(area, smart.current.position, island.width, island.height, smart.prefs.margin)
+        const originX = outputArea.x + (fullSurface ? 0 : (outputArea.width - width) / 2)
+        return Qt.rect(at.x - originX, at.y - outputArea.y, island.width, island.height)
+    }
     color: "transparent"
     flags: Qt.FramelessWindowHint
 
@@ -30,11 +54,16 @@ Window {
     }
 
     function updateInputRegion() {
-        InputRegion.set(root, island.inputRect)
+        if (!configured)
+            return
+        if (smart.passthrough || smart.hidden)
+            InputRegion.setPassthrough(root)
+        else
+            InputRegion.set(root, island.inputRect)
         updateBlur()
     }
     function updateBlur() {
-        InputRegion.setBlur(root, island.inputRect, island.blurRadius, island.blurBehind && island.translucent && island.height > 0.5)
+        InputRegion.setBlur(root, island.inputRect, island.blurRadius, !smart.passthrough && !smart.hidden && island.blurBehind && island.translucent && island.height > 0.5)
     }
 
     Prefs {
@@ -48,12 +77,12 @@ Window {
 
     SoundSource {
         id: soundSource
-        monitorOutput: island.characterWantsLevel
+        monitorOutput: !smart.hidden && island.characterWantsLevel
     }
 
     AudioSpectrum {
         id: outputSpectrum
-        active: island.wantsSpectrum
+        active: !smart.hidden && island.wantsSpectrum
         output: soundSource.defaultOutput?.name || ""
     }
 
@@ -134,9 +163,46 @@ Window {
                 island.open = false
         }
     }
+    SmartBehavior {
+        id: smart
+        location: prefs.location
+        foreground: fullScreen.foreground
+        output: root.screen?.name ?? ""
+        area: root.availableArea
+        outputArea: root.outputArea
+        classicGap: root.classicGap
+        naturalWidth: island.sizes[island.activities.length ? "compact" : "idle"].w
+        naturalHeight: island.activities.length ? island.compactHeight : island.barHeight
+        interacting: island.hovered || island.interactionHeld || island.open || island.menuOpen || island.hardwareOperationPending
+        settingsOpen: island.settingsOpen && island.open
+        playing: island.playing
+        locked: linuxDesktop.locked
+        wayland: linuxDesktop.wayland
+        onOpenSettings: smartPage => island.showSettings(smartPage ? 9 : 0)
+        onDismissPanel: island.open = false
+        onPassthroughChanged: root.updateInputRegion()
+        onHiddenChanged: {
+            root.traceStep(hidden ? "Smart Behavior hid the island" : "Smart Behavior revealed the island")
+            root.updateInputRegion()
+        }
+    }
+    Connections {
+        target: linuxDesktop
+        function onCommand(action) { smart.command(action) }
+    }
     PanelShortcut {
-        onActivated: island.toggleFromKeyboard()
-        onClipboardActivated: island.openTabFromKeyboard("clipboard")
+        onActivated: {
+            if (smart.target.protected)
+                return
+            smart.command("launch")
+            island.toggleFromKeyboard()
+        }
+        onClipboardActivated: {
+            if (smart.target.protected)
+                return
+            smart.command("launch")
+            island.openTabFromKeyboard("clipboard")
+        }
     }
 
     function alert(a, ms) {
@@ -144,6 +210,8 @@ Window {
         if (fullScreen.active && !L.fullScreenAllowed(a, { levels: f.levels, jobs: f.jobs, privacy: f.privacy, devices: f.devices, power: f.power,
                                                             allNotifications: f.allNotifications, urgent: L.toList(f.urgent) }))
             return false
+        if (a.kind === "notification")
+            smart.peekNotification(ms)
         island.showAlert(a, ms)
         return true
     }
@@ -321,14 +389,35 @@ Window {
 
     Island {
         id: island
-        anchors.horizontalCenter: parent.horizontalCenter
-        // The pill floats a little below the screen edge.
-        y: prefs.shape.topGap < 0 ? 6 * island.pillAmount : Math.max(0, Math.min(72, prefs.shape.topGap))
-        pill: prefs.style.look === "pill"
+        x: root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.width - width, root.islandPlacement.x)) : (root.width - width) / 2
+        y: root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.height - height, root.islandPlacement.y))
+                           : root.classicGap
+        opacity: smart.hidden ? 0 : smart.passthrough ? Math.max(15, Math.min(100, smart.prefs.clickOpacity)) / 100 : 1
+        visible: opacity > 0
+        Behavior on opacity {
+            enabled: smart.prefs.smooth && !smart.target.browserUnsafe && !prefs.character.reducedMotion
+            NumberAnimation { duration: Math.max(0, smart.prefs.duration); easing.type: Easing.OutCubic }
+        }
+        // Keep a relocation from sliding across an application whose frame it must avoid.
+        Behavior on x {
+            enabled: smart.adaptive && !fullScreen.foreground.geometry && smart.prefs.smooth
+                     && !prefs.character.reducedMotion && !island.open
+            NumberAnimation { duration: smart.prefs.duration; easing.type: Easing.OutCubic }
+        }
+        Behavior on y {
+            enabled: smart.adaptive && !fullScreen.foreground.geometry && smart.prefs.smooth
+                     && !prefs.character.reducedMotion && !island.open
+            NumberAnimation { duration: smart.prefs.duration; easing.type: Easing.OutCubic }
+        }
+        pill: (root.fullSurface && smart.current.position !== 0) || prefs.style.look === "pill"
+        smartMini: smart.mini
+        smartMinimumWidth: smart.adaptive && smart.prefs.resize && !open ? smart.prefs.minWidth : 0
+        smartMinimumHeight: smart.adaptive && !open && !alert && !tourActive ? smart.current.height : 0
         compactLayout: prefs.style.compactLayout
-        maxExpandedHeight: Math.max(0, root.height - y - 8)
+        maxExpandedHeight: Math.max(0, root.height - (root.fullSurface ? 0 : y) - 8)
         maxExpandedWidth: root.width - 24
-        maxCompactWidth: Math.max(0, root.width - 16)
+        maxCompactWidth: Math.max(0, Math.min(root.width - 16,
+            smart.adaptive && !open && !alert && !menuOpen && !tourActive && !smart.reveal ? smart.current.width : root.width))
         palette.accent: prefs.style.accent
         player: source.player
         playerChoices: source.choices
@@ -416,6 +505,8 @@ Window {
         cycleInterval: prefs.behaviour.cycleSeconds * 1000
         swipeHold: prefs.behaviour.swipeHoldSeconds * 1000
         openOnHover: prefs.behaviour.openOnHover
+                     && !(smart.adaptive && smart.prefs.browsers &&
+                          (S.browser(fullScreen.foreground.app) || S.browser(fullScreen.foreground.resourceClass)))
         character: prefs.character
         weatherEffects: prefs.weather
         collapseDelay: prefs.behaviour.collapseDelay
@@ -424,6 +515,8 @@ Window {
         settingsCalendar: calendarSource
         settingsAppConfig: AppConfig
         settingsBlur: blurSettings
+        settingsSmart: smart
+        shortcutStatus: linuxDesktop.shortcutStatus
         onSettingsOpenChanged: {
             InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
             if (settingsOpen)
@@ -431,7 +524,7 @@ Window {
         }
         desktopCursorAvailable: fullScreen.cursorAvailable
         // Layer shell centers the top-anchored window on its output.
-        desktopCursor: Qt.point(fullScreen.cursor.x - Screen.virtualX - (Screen.width - root.width) / 2,
+        desktopCursor: Qt.point(fullScreen.cursor.x - Screen.virtualX - (root.fullSurface ? 0 : (Screen.width - root.width) / 2),
                                 fullScreen.cursor.y - Screen.virtualY)
         panelTime: prefs.panel.time
         panelDate: prefs.panel.date
@@ -450,7 +543,7 @@ Window {
         onUpgradeRequested: updatesWatcher.upgrade()
         idleAnimation: prefs.idle.animation || "builtin:aurora"
         animateOnHoverOnly: prefs.idle.animateOnHoverOnly
-        userIdle: SystemStatus.userIdle
+        userIdle: SystemStatus.userIdle || smart.hidden
         onTourFinished: prefs.behaviour.tourSeen = true
         dnd: SystemStatus.dnd
         onMenuAction: key => {
@@ -482,14 +575,14 @@ Window {
             calendarSource.refreshIfStale()
         }
         onInputRectChanged: root.updateInputRegion()
-        coveredByFullScreen: fullScreen.active
+        coveredByFullScreen: fullScreen.active && !smart.prefs.fullscreen
         onWantsFrontChanged: InputRegion.setLayer(root, wantsFront)
     }
 
     // The tour waits until startup's burst of alerts is over.
     Timer {
         interval: 4000
-        running: !prefs.behaviour.tourSeen
+        running: !smart.hidden && !prefs.behaviour.tourSeen && (!smart.adaptive || !fullScreen.foreground.app)
         onTriggered: island.startTour()
     }
 

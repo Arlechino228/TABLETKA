@@ -88,7 +88,7 @@ Item {
     readonly property bool compactSummary: musicSummary
         || mode === "idle" && idleMode === "glances" && (glance.kind === "clock" || glance.kind === "none")
     readonly property bool minimalFace: compactLayout === "minimal"
-    readonly property real faceCenter: musicSummary ? width - compactRightWidth - 10 - (characterWidth - 8) / 2
+    readonly property real faceCenter: miniCollapsed ? width / 2 : musicSummary ? width - compactRightWidth - 10 - (characterWidth - 8) / 2
         : compactSummary ? width / 2 : width - 8 - characterWidth / 2 + 4
     readonly property real compactRightWidth: 12
         + (historyChip.visible ? historyChip.width + (weatherSummary.visible || showIndicators ? 6 : 0) : 0)
@@ -110,10 +110,18 @@ Item {
     property var settingsCalendar: null
     property var settingsAppConfig: null
     property var settingsBlur: null
+    property var settingsSmart: null
+    property string shortcutStatus: ""
+    property bool smartMini: false
+    property real smartMinimumHeight: 0
+    property real smartMinimumWidth: 0
 
-    function showSettings() {
+    property int settingsStartPage: 0
+
+    function showSettings(page = 0) {
         if (!settingsPrefs)
             return
+        settingsStartPage = page
         settingsOpen = true
         open = true
     }
@@ -430,10 +438,11 @@ Item {
     // Where the island sits in its parent; the window's input region must track position too, not just size.
     readonly property rect inputRect: Qt.rect(x, y, width, height)
 
-    width: Math.min(size.w, maxCompactWidth)
-    height: size.h
+    readonly property bool miniCollapsed: smartMini && (mode === "idle" || mode === "compact" || mode === "peek")
+    width: Math.min(miniCollapsed ? 88 : Math.max(size.w, smartMinimumWidth), maxCompactWidth)
+    height: tucked ? 0 : miniCollapsed ? Math.min(30, size.h) : Math.max(size.h, smartMinimumHeight)
     // Tucked behind a full-screen app the pill is a zero-height sliver; its contents mustn't spill out.
-    clip: tucked
+    clip: tucked || miniCollapsed
 
     // Keep both axes in step so hit targets are settled when the morph finishes.
     Behavior on width {
@@ -679,7 +688,7 @@ Item {
         }
     }
 
-    readonly property bool musicShown: activity === "music" && player !== null && (mode === "compact" || mode === "peek")
+    readonly property bool musicShown: !miniCollapsed && activity === "music" && player !== null && (mode === "compact" || mode === "peek")
     property real verticalAccum: 0
     MouseArea {
         id: pillArea
@@ -758,7 +767,7 @@ Item {
 
     Slide {
         id: idleSlide
-        shown: island.mode === "idle" && island.idleMode !== "nothing"
+        shown: !island.miniCollapsed && island.mode === "idle" && island.idleMode !== "nothing"
 
         Row {
             objectName: "glanceRow"
@@ -854,8 +863,8 @@ Item {
     }
 
     readonly property bool showMusic: activity === "music" && (mode === "compact" || mode === "peek")
-    readonly property bool showTimer: activity === "timer" && (mode === "compact" || mode === "peek")
-    readonly property bool showJobs: activity === "jobs" && (mode === "compact" || mode === "peek")
+    readonly property bool showTimer: !miniCollapsed && activity === "timer" && (mode === "compact" || mode === "peek")
+    readonly property bool showJobs: !miniCollapsed && activity === "jobs" && (mode === "compact" || mode === "peek")
     readonly property color jobInk: Qt.lighter(palette.accent, 1.45)
     readonly property color jobTile: Qt.rgba(palette.accent.r, palette.accent.g, palette.accent.b, 0.22)
     // Pomodoro phases colour the countdown: tomato while focusing, green on a break.
@@ -1689,6 +1698,9 @@ Item {
             calendar: island.settingsCalendar
             appConfig: island.settingsAppConfig
             blur: island.settingsBlur
+            page: island.settingsStartPage
+            smart: island.settingsSmart
+            shortcutStatus: island.shortcutStatus
             weatherKind: island.weatherKind
             weatherTemperature: island.weather?.temperature ?? NaN
             audioBands: island.audioBands

@@ -3,7 +3,9 @@
 #include <KWindowEffects>
 #include <LayerShellQt/Window>
 #include <QPainterPath>
+#include <QGuiApplication>
 #include <QRegion>
+#include <QScreen>
 
 QRect InputRegion::maskRect(const QRectF &rect)
 {
@@ -13,8 +15,9 @@ QRect InputRegion::maskRect(const QRectF &rect)
 
 void InputRegion::set(QWindow *window, const QRectF &rect)
 {
-    if (window)
-        window->setMask(QRegion(maskRect(rect)));
+    const QRegion mask(maskRect(rect));
+    if (window && window->mask() != mask)
+        window->setMask(mask);
 }
 
 void InputRegion::setKeyboard(QWindow *window, bool on, bool exclusive)
@@ -46,4 +49,24 @@ void InputRegion::setBlur(QWindow *window, const QRectF &rect, qreal radius, boo
         return;
     const QRegion region = roundedRegion(rect, radius);
     KWindowEffects::enableBlurBehind(window, on && !region.isEmpty(), region);
+}
+
+void InputRegion::setPassthrough(QWindow *window)
+{
+    // Qt translates an empty QRegion to the default (full surface) Wayland input
+    // region. A nonempty rectangle outside the surface leaves no input targets.
+    const QRegion mask(QRect(-2, -2, 1, 1));
+    if (window && window->mask() != mask)
+        window->setMask(mask);
+}
+
+void InputRegion::reserve(QWindow *window, int height)
+{
+    if (window && QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
+        LayerShellQt::Window::get(window)->setExclusiveZone(height > 0 ? height : -1);
+}
+
+QRect InputRegion::workArea(QWindow *window) const
+{
+    return window && window->screen() ? window->screen()->availableGeometry() : QRect();
 }

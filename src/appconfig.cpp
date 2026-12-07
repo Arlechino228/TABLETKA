@@ -49,7 +49,7 @@ void AppConfig::setAutostart(bool on)
             return;
         file.write("[Desktop Entry]\nType=Application\nName=Dynamic Island\nComment=Song and controls at the top of the screen\nExec=");
         file.write(QCoreApplication::applicationFilePath().toUtf8());
-        file.write("\nIcon=media-playback-start\nTerminal=false\nX-KDE-autostart-after=panel\n");
+        file.write("\nIcon=tabletka\nTerminal=false\nX-KDE-autostart-after=panel\n");
     } else {
         QFile::remove(entry);
     }

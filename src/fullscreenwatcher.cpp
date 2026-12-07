@@ -5,6 +5,8 @@
 #include <QDBusReply>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QDBusServiceWatcher>
 #include <QStandardPaths>
 
 namespace
@@ -22,6 +24,13 @@ QDBusMessage scripting(const QString &method)
 FullScreenWatcher::FullScreenWatcher(QObject *parent)
     : QObject(parent)
 {
+    auto *watcher = new QDBusServiceWatcher(QStringLiteral("org.kde.KWin"), QDBusConnection::sessionBus(),
+                                            QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this] {
+        unloadScript();
+        if (m_enabled)
+            loadScript();
+    });
 }
 
 FullScreenWatcher::~FullScreenWatcher()
@@ -65,6 +74,15 @@ void FullScreenWatcher::reportFullScreen(const QString &output, bool fullScreen)
     m_output = output;
     m_fullScreen = fullScreen;
     update();
+}
+
+void FullScreenWatcher::reportForeground(const QString &json)
+{
+    const auto state = QJsonDocument::fromJson(json.toUtf8()).toVariant().toMap();
+    if (state.isEmpty() || state == m_foreground)
+        return;
+    m_foreground = state;
+    Q_EMIT foregroundChanged();
 }
 
 void FullScreenWatcher::setTrackCursor(bool on)
@@ -143,4 +161,9 @@ void FullScreenWatcher::unloadScript()
     bus.call(scripting(QStringLiteral("unloadScript")) << kScriptName);
     bus.unregisterObject(kPath);
     bus.unregisterService(kService);
+    m_foreground.clear();
+    m_output.clear();
+    m_fullScreen = false;
+    update();
+    Q_EMIT foregroundChanged();
 }

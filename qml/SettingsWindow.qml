@@ -16,6 +16,8 @@ FocusScope {
     property var appConfig: null
     // BlurSettings: KWin's blur strength. Passed in, like appConfig, so tests load without it.
     property var blur: null
+    property var smart: null
+    property string shortcutStatus: ""
     signal tourRequested()
 
     signal backRequested()
@@ -116,7 +118,8 @@ FocusScope {
             { label: "Weather", shortLabel: "We", icon: "weather-few-clouds" },
             { label: "Character", shortLabel: "Ch", icon: "face-smile" },
             { label: "Effects", shortLabel: "Ef", icon: "preferences-desktop-effects" },
-            { label: "General", shortLabel: "Ge", icon: "preferences-system" }
+            { label: "General", shortLabel: "Ge", icon: "preferences-system" },
+            { label: "Smart Behavior", shortLabel: "Sm", icon: "preferences-system-windows-behavior" }
     ]
 
     Rectangle {
@@ -1454,6 +1457,14 @@ FocusScope {
                         opacity: 0.7
                         font: Kirigami.Theme.smallFont
                     }
+                }
+            }
+            Page {
+                title: "Smart Behavior"
+                SmartBehaviorSettings {
+                    Layout.fillWidth: true
+                    smart: win.smart
+                    shortcutStatus: win.shortcutStatus
                 }
             }
                     }

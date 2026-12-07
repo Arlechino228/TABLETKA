@@ -11,33 +11,86 @@ function outputOf(w) {
     return w && w.output ? w.output.name : "";
 }
 
-function reportFullScreen() {
-    if (watched)
-        callDBus(SERVICE, PATH, IFACE, "reportFullScreen", outputOf(watched), !!watched.fullScreen);
+let maximized = false;
+const signals = ["fullScreenChanged", "outputChanged", "frameGeometryChanged",
+                 "minimizedChanged", "desktopFileNameChanged"];
+
+function rect(r) {
+    return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
 }
 
-// A full-screen game that closes may leave no window active, so its closing clears the state.
+function workAreas() {
+    const areas = {};
+    for (const screen of workspace.screens) {
+        const desktop = workspace.currentDesktopForScreen
+                        ? workspace.currentDesktopForScreen(screen) : workspace.currentDesktop;
+        if (desktop)
+            areas[screen.name] = rect(workspace.clientArea(KWin.MaximizeArea, screen, desktop));
+    }
+    return areas;
+}
+
+let lastForeground = "";
+function reportForeground() {
+    const w = watched;
+    const full = !!(w && w.fullScreen && !w.minimized);
+    const state = JSON.stringify({
+        ready: true, output: outputOf(w), fullscreen: full,
+        app: w ? String(w.desktopFileName || w.resourceClass) : "",
+        resourceClass: w ? String(w.resourceClass) : "",
+        geometry: w && !w.minimized ? rect(w.frameGeometry) : null,
+        work: w && w.output ? rect(workspace.clientArea(KWin.MaximizeArea, w)) : null,
+        areas: workAreas(),
+        maximized: !!(w && !w.minimized && maximized)
+    });
+    if (state === lastForeground)
+        return;
+    lastForeground = state;
+    callDBus(SERVICE, PATH, IFACE, "reportFullScreen", outputOf(w), full);
+    callDBus(SERVICE, PATH, IFACE, "reportForeground", state);
+}
+
+function reportMaximized(mode) {
+    maximized = Number(mode) === 3;
+    reportForeground();
+}
+
 function onClosed() {
-    watched = null;
-    callDBus(SERVICE, PATH, IFACE, "reportFullScreen", "", false);
+    onActivated(null);
 }
 
 function onActivated(w) {
+    if (w && (String(w.resourceClass) === "dynamic-island" || String(w.desktopFileName) === "dynamic-island"))
+        return;
+    if (w && w.specialWindow)
+        w = null;
     if (watched) {
-        watched.fullScreenChanged.disconnect(reportFullScreen);
-        watched.outputChanged.disconnect(reportFullScreen);
+        for (const name of signals)
+            if (watched[name])
+                watched[name].disconnect(reportForeground);
+        if (watched.maximizedAboutToChange)
+            watched.maximizedAboutToChange.disconnect(reportMaximized);
         watched.closed.disconnect(onClosed);
     }
     watched = w;
+    maximized = !!(w && w.maximized);
     if (w) {
-        w.fullScreenChanged.connect(reportFullScreen);
-        w.outputChanged.connect(reportFullScreen);
+        for (const name of signals)
+            if (w[name])
+                w[name].connect(reportForeground);
+        if (w.maximizedAboutToChange)
+            w.maximizedAboutToChange.connect(reportMaximized);
         w.closed.connect(onClosed);
+        callDBus(SERVICE, PATH, IFACE, "reportActivated", outputOf(w), !!w.fullScreen, String(w.resourceClass));
     }
-    callDBus(SERVICE, PATH, IFACE, "reportActivated", outputOf(w), !!(w && w.fullScreen), w ? String(w.resourceClass) : "");
+    reportForeground();
 }
 
 workspace.windowActivated.connect(onActivated);
+if (workspace.screensChanged)
+    workspace.screensChanged.connect(reportForeground);
+if (workspace.currentDesktopChanged)
+    workspace.currentDesktopChanged.connect(reportForeground);
 onActivated(workspace.activeWindow);
 
 // The island and Plasma's panels share KWin's dock layer, where the last one shown sits on top.
@@ -68,6 +121,12 @@ function watchStacking(w) {
         return;
     w.stackingOrderChanged.connect(keepIslandOnTop);
     w.hiddenChanged.connect(keepIslandOnTop);
+    if (w.dock && w.resourceClass !== "dynamic-island") {
+        w.hiddenChanged.connect(reportForeground);
+        w.frameGeometryChanged.connect(reportForeground);
+        w.closed.connect(reportForeground);
+        reportForeground();
+    }
     keepIslandOnTop();
 }
 

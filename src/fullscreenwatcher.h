@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QString>
+#include <QVariantMap>
 #include <qqmlintegration.h>
 
 // Whether a full-screen window covers the island's screen, as reported by a KWin script
@@ -16,6 +17,7 @@ class FullScreenWatcher : public QObject
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(QString screenName READ screenName WRITE setScreenName NOTIFY screenNameChanged)
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
+    Q_PROPERTY(QVariantMap foreground READ foreground NOTIFY foregroundChanged)
     Q_PROPERTY(bool trackCursor READ trackCursor WRITE setTrackCursor NOTIFY trackCursorChanged)
     Q_PROPERTY(bool cursorAvailable READ cursorAvailable NOTIFY cursorChanged)
     Q_PROPERTY(QPoint cursor READ cursor NOTIFY cursorChanged)
@@ -29,6 +31,7 @@ public:
     QString screenName() const { return m_screen; }
     void setScreenName(const QString &name);
     bool active() const { return m_active; }
+    QVariantMap foreground() const { return m_foreground; }
     bool trackCursor() const { return m_trackCursor; }
     void setTrackCursor(bool on);
     bool cursorAvailable() const { return m_cursorAvailable; }
@@ -42,10 +45,12 @@ public Q_SLOTS:
     Q_SCRIPTABLE void reportActivated(const QString &output, bool fullScreen, const QString &resourceClass);
     // The active window entered or left full screen, or moved to another screen.
     Q_SCRIPTABLE void reportFullScreen(const QString &output, bool fullScreen);
+    Q_SCRIPTABLE void reportForeground(const QString &json);
     Q_SCRIPTABLE bool reportCursor(const QString &x, const QString &y);
 
 Q_SIGNALS:
     void enabledChanged();
+    void foregroundChanged();
     void screenNameChanged();
     void activeChanged();
     void trackCursorChanged();
@@ -67,4 +72,5 @@ private:
     bool m_trackCursor = false;
     bool m_cursorAvailable = false;
     QPoint m_cursor;
+    QVariantMap m_foreground;
 };
