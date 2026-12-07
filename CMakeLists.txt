@@ -100,6 +100,14 @@ install(FILES ${CMAKE_BINARY_DIR}/dynamic-island.desktop DESTINATION ${CMAKE_INS
 install(FILES data/tabletka.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps COMPONENT Desktop)
 
 find_package(Qt6 REQUIRED COMPONENTS Test)
+qt_add_executable(tst_updateverification tests/cpp/tst_updateverification.cpp)
+target_link_libraries(tst_updateverification PRIVATE tabletka_update_linux Qt6::Test)
+add_test(NAME cpp_updateverification COMMAND tst_updateverification)
+qt_add_executable(tst_appupdater tests/cpp/tst_appupdater.cpp src/update/appupdater.cpp src/update/appupdater.h src/update/linuxupdatetarget.cpp)
+target_link_libraries(tst_appupdater PRIVATE tabletka_update_linux OpenSSL::Crypto Qt6::Network Qt6::Test)
+add_test(NAME cpp_appupdater COMMAND tst_appupdater)
+
+
 qt_add_executable(tst_searchbackend tests/cpp/tst_searchbackend.cpp)
 target_link_libraries(tst_searchbackend PRIVATE tabletka_search Qt6::Test Qt6::Widgets)
 add_test(NAME cpp_searchbackend COMMAND dbus-run-session -- $<TARGET_FILE:tst_searchbackend>)
