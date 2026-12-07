@@ -19,6 +19,7 @@ FocusScope {
     property var smart: null
     property string shortcutStatus: ""
     property var searchBackend: null
+    property var updater: null
     property string searchShortcut: ""
     signal tourRequested()
 
@@ -122,7 +123,8 @@ FocusScope {
             { label: "Effects", shortLabel: "Ef", icon: "preferences-desktop-effects" },
             { label: "General", shortLabel: "Ge", icon: "preferences-system" },
             { label: "Smart Behavior", shortLabel: "Sm", icon: "preferences-system-windows-behavior" },
-            { label: "Search", shortLabel: "Se", icon: "system-search" }
+            { label: "Search", shortLabel: "Se", icon: "system-search" },
+            { label: "Updates", shortLabel: "Up", icon: "system-software-update" }
     ]
 
     Rectangle {
@@ -1476,6 +1478,13 @@ FocusScope {
                     Layout.fillWidth: true
                     backend: win.searchBackend
                     shortcut: win.searchShortcut
+                }
+            }
+            Page {
+                title: "Updates"
+                UpdateCenter {
+                    Layout.fillWidth: true
+                    updater: win.updater
                 }
             }
                     }

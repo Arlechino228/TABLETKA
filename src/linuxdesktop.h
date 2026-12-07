@@ -21,6 +21,7 @@ public:
     bool acquire();
     static bool forward(const QString &action);
     void setup();
+    void notifyUpdate(const QString &version);
     bool wayland() const;
     bool locked() const { return m_locked; }
     QString shortcutStatus() const;

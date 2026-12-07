@@ -1,0 +1,45 @@
+name: Build Linux update test package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Build SemVer
+        required: true
+        default: '0.0.0-dev.0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install Linux build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git cmake ninja pkgconf python openssl libarchive \
+            qt6-base qt6-declarative qt6-shadertools qt6-tools \
+            kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem kservice kio baloo \
+            kirigami layer-shell-qt dbus libpulse polkit
+      - uses: actions/checkout@v4
+      - name: Build Release
+        env:
+          TABLETKA_BUILD_SEMVER: ${{ inputs.version }}
+          TABLETKA_BUILD_PUBLIC_KEY: ${{ vars.TABLETKA_UPDATE_PUBLIC_KEY }}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            "-DTABLETKA_VERSION=$TABLETKA_BUILD_SEMVER" \
+            "-DTABLETKA_UPDATE_PUBLIC_KEY=$TABLETKA_BUILD_PUBLIC_KEY"
+          cmake --build build --parallel 4
+      - name: Run CTest
+        run: dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error
+      - name: Assemble unsigned test files
+        run: python3 scripts/package-linux-update.py build build/update-artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TABLETKA-Arch-x86_64-unsigned-test
+          path: build/update-artifacts
+          if-no-files-found: error

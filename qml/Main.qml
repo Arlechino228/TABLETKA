@@ -560,6 +560,7 @@ Window {
         settingsAppConfig: AppConfig
         settingsBlur: blurSettings
         settingsSmart: smart
+        settingsUpdater: tabletkaUpdater
         searchBackend: tabletkaSearch
         searchShortcut: linuxDesktop.searchShortcut
         onSearchRequested: root.toggleSearch()

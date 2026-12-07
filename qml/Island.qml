@@ -154,6 +154,7 @@ Item {
     property var settingsAppConfig: null
     property var settingsBlur: null
     property var settingsSmart: null
+    property var settingsUpdater: null
     property string shortcutStatus: ""
     property bool smartMini: false
     property real smartMinimumHeight: 0
@@ -1747,6 +1748,7 @@ Item {
             blur: island.settingsBlur
             page: island.settingsStartPage
             smart: island.settingsSmart
+            updater: island.settingsUpdater
             shortcutStatus: island.shortcutStatus
             searchBackend: island.searchBackend
             searchShortcut: island.searchShortcut

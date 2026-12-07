@@ -139,6 +139,11 @@ QString LinuxDesktop::searchShortcut() const
     return tr("Unassigned");
 }
 
+void LinuxDesktop::notifyUpdate(const QString &version)
+{
+    m_tray.showMessage(tr("TABLETKA update available"), tr("Version %1 is available in Settings → Updates.").arg(version));
+}
+
 void LinuxDesktop::activate(const QString &action)
 {
     if (action == QLatin1String("quit") || action == QLatin1String("restart")) {

@@ -3,17 +3,31 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QQmlContext>
+#include <QTimer>
+#include <cstdio>
 #include "linuxdesktop.h"
 #include "appconfig.h"
 #include "searchbackend.h"
+#include "appupdater.h"
+#include "linuxupdate.h"
+#include "updateproduct.h"
 
 int main(int argc, char *argv[])
 {
+    if (argc == 2 && QByteArray(argv[1]) == "--version") {
+        std::puts(TABLETKA_VERSION);
+        return 0;
+    }
     // The desktop control style used by the panel needs QtWidgets.
     QApplication app(argc, argv);
     // KGlobalAccel files the shortcut under this app in System Settings → Shortcuts.
     app.setDesktopFileName(QStringLiteral("dynamic-island"));
     app.setApplicationDisplayName(QStringLiteral("TABLETKA"));
+    app.setApplicationVersion(QStringLiteral(TABLETKA_VERSION));
+    QStringList startupArgs = app.arguments();
+    startupArgs[0] = QCoreApplication::applicationFilePath();
+    if (LinuxUpdate::recoverBeforeStartup(startupArgs))
+        return 0;
 
     // Leave the desktop service running if its surface is temporarily hidden.
     app.setQuitOnLastWindowClosed(false);
@@ -33,9 +47,16 @@ int main(int argc, char *argv[])
         return 0;
     desktop.setup();
 
+    AppUpdater updater(nullptr, QByteArray::fromHex(QByteArrayLiteral(TABLETKA_UPDATE_KEY)),
+                       LinuxUpdate::target(QCoreApplication::applicationFilePath()));
+    QObject::connect(&updater, &AppUpdater::restartRequested, &desktop, [&desktop] {
+        desktop.activate(QStringLiteral("restart"));
+    });
+    QObject::connect(&updater, &AppUpdater::updateAvailable, &desktop, &LinuxDesktop::notifyUpdate);
     SearchBackend search(AppConfig::defaultPath());
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("tabletkaSearch"), &search);
+    engine.rootContext()->setContextProperty(QStringLiteral("tabletkaUpdater"), &updater);
     engine.rootContext()->setContextProperty(QStringLiteral("linuxDesktop"), &desktop);
     engine.loadFromModule("Island", "Main");
     if (engine.rootObjects().isEmpty())
@@ -58,5 +79,6 @@ int main(int argc, char *argv[])
     if (command != QLatin1String("launch") && command != QLatin1String("restart"))
         desktop.activate(command);
 
+    QTimer::singleShot(1000, &app, [startupArgs] { LinuxUpdate::acknowledgeStartup(startupArgs); });
     return app.exec();
 }
