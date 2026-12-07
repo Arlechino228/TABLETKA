@@ -18,6 +18,8 @@ FocusScope {
     property var blur: null
     property var smart: null
     property string shortcutStatus: ""
+    property var searchBackend: null
+    property string searchShortcut: ""
     signal tourRequested()
 
     signal backRequested()
@@ -119,7 +121,8 @@ FocusScope {
             { label: "Character", shortLabel: "Ch", icon: "face-smile" },
             { label: "Effects", shortLabel: "Ef", icon: "preferences-desktop-effects" },
             { label: "General", shortLabel: "Ge", icon: "preferences-system" },
-            { label: "Smart Behavior", shortLabel: "Sm", icon: "preferences-system-windows-behavior" }
+            { label: "Smart Behavior", shortLabel: "Sm", icon: "preferences-system-windows-behavior" },
+            { label: "Search", shortLabel: "Se", icon: "system-search" }
     ]
 
     Rectangle {
@@ -1465,6 +1468,14 @@ FocusScope {
                     Layout.fillWidth: true
                     smart: win.smart
                     shortcutStatus: win.shortcutStatus
+                }
+            }
+            Page {
+                title: "Search"
+                SearchSettings {
+                    Layout.fillWidth: true
+                    backend: win.searchBackend
+                    shortcut: win.searchShortcut
                 }
             }
                     }

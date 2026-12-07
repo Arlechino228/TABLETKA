@@ -4,6 +4,8 @@
 #include <QQuickWindow>
 #include <QQmlContext>
 #include "linuxdesktop.h"
+#include "appconfig.h"
+#include "searchbackend.h"
 
 int main(int argc, char *argv[])
 {
@@ -18,7 +20,7 @@ int main(int argc, char *argv[])
 
     app.setWindowIcon(QIcon(QStringLiteral(":/data/tabletka.svg")));
     const QStringList commands{QStringLiteral("launch"), QStringLiteral("settings"), QStringLiteral("toggle"),
-                               QStringLiteral("restart"), QStringLiteral("quit")};
+                               QStringLiteral("restart"), QStringLiteral("quit"), QStringLiteral("search")};
     QString command = QStringLiteral("launch");
     for (const auto &candidate : commands) {
         if (app.arguments().contains(QStringLiteral("--") + candidate))
@@ -31,7 +33,9 @@ int main(int argc, char *argv[])
         return 0;
     desktop.setup();
 
+    SearchBackend search(AppConfig::defaultPath());
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("tabletkaSearch"), &search);
     engine.rootContext()->setContextProperty(QStringLiteral("linuxDesktop"), &desktop);
     engine.loadFromModule("Island", "Main");
     if (engine.rootObjects().isEmpty())

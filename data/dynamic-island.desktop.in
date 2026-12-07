@@ -10,7 +10,11 @@ X-KDE-DBUS-Restricted-Interfaces=org.kde.kwin.ColorPicker
 StartupNotify=false
 StartupWMClass=dynamic-island
 Categories=Utility;Qt;KDE;
-Actions=Settings;Toggle;Restart;Quit;
+Actions=Search;Settings;Toggle;Restart;Quit;
+
+[Desktop Action Search]
+Name=Search
+Exec="@CMAKE_INSTALL_FULL_BINDIR@/dynamic-island" --search
 
 [Desktop Action Settings]
 Name=Open Settings

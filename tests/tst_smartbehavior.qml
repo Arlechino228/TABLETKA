@@ -160,6 +160,23 @@ TestCase {
         tryCompare(model, "hidden", true)
     }
 
+    function test_searchTemporarilyRestoresInputAndVisibility() {
+        const model = createTemporaryObject(controller, this)
+        model.prefs.mode = 3
+        tryCompare(model, "passthrough", true)
+        model.searchOpen = true
+        verify(!model.passthrough)
+        model.prefs.mode = 4
+        model.foreground = Object.assign({}, browser, {
+            geometry: Qt.rect(0, 0, 1680, 1050), work: Qt.rect(0, 0, 1680, 1050)
+        })
+        verify(!model.hidden)
+        compare(model.current.mode, 3)
+        model.searchOpen = false
+        tryVerify(() => model.current.mode === 4)
+        verify(model.hidden)
+    }
+
     function test_fallbackAndPlayback() {
         verify(decide({}, {}).hidden)
         verify(!decide({}, {}, { reveal: true }).hidden)

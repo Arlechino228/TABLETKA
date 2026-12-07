@@ -11,7 +11,7 @@ Window {
     readonly property bool fullSurface: smart.current.position !== 0
     width: fullSurface ? (screen?.width || 900) : Math.min(900, screen?.width || 900)
     height: fullSurface ? (screen?.height || 760) : Math.min(760, screen?.height || 760, screen?.desktopAvailableHeight || 760)
-    visible: configured && (!smart.hidden || island.opacity > 0) && !smart.target.protected && !smart.target.browserUnsafe
+    visible: configured && (!smart.hidden || island.opacity > 0) && !smart.target.protected && (!smart.target.browserUnsafe || island.searchOpen)
     readonly property real classicGap: prefs.shape.topGap < 0 ? 6 * island.pillAmount : Math.max(0, Math.min(72, prefs.shape.topGap))
     readonly property rect outputArea: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
     readonly property rect availableArea: {
@@ -28,8 +28,9 @@ Window {
         InputRegion.reserve(root, zone)
         updateInputRegion()
     }
+    property rect searchArea
     readonly property rect islandPlacement: {
-        const area = smart.adaptive && !smart.reveal ? availableArea : outputArea
+        const area = island.searchOpen ? searchArea : smart.adaptive && !smart.reveal ? availableArea : outputArea
         const at = S.placement(area, smart.current.position, island.width, island.height, smart.prefs.margin)
         const originX = outputArea.x + (fullSurface ? 0 : (outputArea.width - width) / 2)
         return Qt.rect(at.x - originX, at.y - outputArea.y, island.width, island.height)
@@ -163,6 +164,43 @@ Window {
                 island.open = false
         }
     }
+    function toggleSearch() {
+        if (island.searchOpen)
+            island.closeSearch()
+        else if (tabletkaSearch.options.enabled && !smart.target.protected) {
+            searchArea = smart.adaptive && !smart.reveal ? availableArea : outputArea
+            PowerActions.refresh()
+            island.showSearch()
+        }
+    }
+
+    function searchAction(action) {
+        if (action.startsWith("kcm:")) {
+            island.closeSearch()
+            tabletkaSearch.openSystemModule(action.slice(4))
+            return
+        }
+        if (action === "dnd") {
+            SystemStatus.setDnd(!SystemStatus.dnd)
+            return
+        }
+        island.closeSearch()
+        if (action === "lock" || action.startsWith("confirmed:"))
+            PowerActions.perform(action === "lock" ? action : action.slice(10), true)
+        else if (action === "settings" || action === "smart")
+            island.showSettings(action === "smart" ? 9 : 0)
+        else
+            island.openSearchTool(action)
+    }
+
+    Connections {
+        target: tabletkaSearch
+        function onOptionsChanged() {
+            if (!tabletkaSearch.options.enabled && island.searchOpen)
+                island.closeSearch()
+        }
+    }
+
     SmartBehavior {
         id: smart
         location: prefs.location
@@ -174,6 +212,7 @@ Window {
         naturalWidth: island.sizes[island.activities.length ? "compact" : "idle"].w
         naturalHeight: island.activities.length ? island.compactHeight : island.barHeight
         interacting: island.hovered || island.interactionHeld || island.open || island.menuOpen || island.hardwareOperationPending
+        searchOpen: island.searchOpen
         settingsOpen: island.settingsOpen && island.open
         playing: island.playing
         locked: linuxDesktop.locked
@@ -188,7 +227,12 @@ Window {
     }
     Connections {
         target: linuxDesktop
-        function onCommand(action) { smart.command(action) }
+        function onCommand(action) {
+            if (action === "search")
+                root.toggleSearch()
+            else
+                smart.command(action)
+        }
     }
     PanelShortcut {
         onActivated: {
@@ -481,8 +525,8 @@ Window {
         extraTool: prefs.panel.extraTool
         onExtraToolChanged: prefs.panel.extraTool = extraTool
         focus: true
-        onWantsKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
-        onOpenedByKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
+        onWantsKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen || searchOpen)
+        onOpenedByKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen || searchOpen)
         barHeight: Math.max(24, Math.min(64, prefs.shape.height))
         idleWidth: Math.max(100, Math.min(320, prefs.shape.idleWidth))
         compactWidth: Math.max(160, Math.min(560, prefs.shape.compactWidth))
@@ -516,9 +560,19 @@ Window {
         settingsAppConfig: AppConfig
         settingsBlur: blurSettings
         settingsSmart: smart
+        searchBackend: tabletkaSearch
+        searchShortcut: linuxDesktop.searchShortcut
+        onSearchRequested: root.toggleSearch()
+        onSearchSystemAction: action => root.searchAction(action)
+        onSearchOpenChanged: {
+            InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen || searchOpen)
+            root.updateInputRegion()
+            if (searchOpen)
+                Qt.callLater(() => { if (island.searchOpen) root.requestActivate() })
+        }
         shortcutStatus: linuxDesktop.shortcutStatus
         onSettingsOpenChanged: {
-            InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
+            InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen || searchOpen)
             if (settingsOpen)
                 Qt.callLater(() => { if (island.settingsOpen) root.requestActivate() })
         }

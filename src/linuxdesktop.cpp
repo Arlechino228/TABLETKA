@@ -83,6 +83,7 @@ void LinuxDesktop::setup()
 
     struct Shortcut { const char *command; const char *label; Qt::Key key; };
     const Shortcut shortcuts[] = {
+        {"search", QT_TR_NOOP("Open TABLETKA Search"), Qt::Key_Space},
         {"toggle", QT_TR_NOOP("Toggle TABLETKA visibility"), Qt::Key_T},
         {"settings", QT_TR_NOOP("Open TABLETKA settings"), Qt::Key_S},
         {"mini", QT_TR_NOOP("Toggle TABLETKA mini mode"), Qt::Key_M},
@@ -123,6 +124,19 @@ QString LinuxDesktop::shortcutStatus() const
                      + (keys.isEmpty() ? tr("Unassigned") : keys.join(QStringLiteral(", "))));
     }
     return lines.join(QLatin1Char('\n'));
+}
+
+QString LinuxDesktop::searchShortcut() const
+{
+    for (auto *action : m_shortcuts) {
+        if (action->objectName() == QLatin1String("smart-search")) {
+            for (const auto &key : KGlobalAccel::self()->shortcut(action)) {
+                if (!key.isEmpty())
+                    return key.toString(QKeySequence::NativeText);
+            }
+        }
+    }
+    return tr("Unassigned");
 }
 
 void LinuxDesktop::activate(const QString &action)

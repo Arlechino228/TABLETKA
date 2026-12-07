@@ -15,6 +15,7 @@ Item {
     required property real naturalWidth
     required property real naturalHeight
     required property bool interacting
+    property bool searchOpen: false
     required property bool settingsOpen
     required property bool playing
     required property bool locked
@@ -42,10 +43,10 @@ Item {
     property bool previewing: false
     property var current: ({ mode: 4, position: 0, hidden: true, width: 660, height: 28, mini: false })
 
-    readonly property bool hidden: !!target.protected || !!target.browserUnsafe || current.hidden
+    readonly property bool hidden: !!target.protected || (!searchOpen && (!!target.browserUnsafe || current.hidden))
     readonly property bool adaptive: current.mode === 4 || previewing
     readonly property bool mini: !settingsOpen && (miniOverride || !!current.mini)
-    readonly property bool passthrough: current.mode === 3 && !interactionOverride && !settingsOpen
+    readonly property bool passthrough: current.mode === 3 && !interactionOverride && !settingsOpen && !searchOpen
     readonly property int exclusiveZone: current.mode === 2 && !hidden && wayland
                                          ? Math.max(20, Math.min(100, preferences.reservedHeight)) : 0
     readonly property bool reveal: revealTimer.running || settingsOpen
@@ -125,6 +126,8 @@ Item {
     }
 
     function apply(force) {
+        if (searchOpen)
+            return
         const previous = current
         const next = target
         if (!force && !next.protected && previous.mode === next.mode && !next.hidden && !previous.hidden
@@ -161,6 +164,7 @@ Item {
     }
 
     onTargetChanged: Qt.callLater(schedule)
+    onSearchOpenChanged: if (!searchOpen) Qt.callLater(schedule)
     onInteractingChanged: if (!interacting) schedule()
     Component.onCompleted: Qt.callLater(schedule)
 
