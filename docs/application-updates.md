@@ -207,3 +207,5 @@ openssl pkeyutl -sign -rawin -inkey "$TABLETKA_SIGN_KEY" \
 openssl pkeyutl -verify -rawin -pubin -inkey "$TABLETKA_SIGNING_DIR/tabletka-ed25519-public.pem" \
   -in "$TABLETKA_DIST/TABLETKA-update.json" -sigfile "$TABLETKA_DIST/TABLETKA-update.sig"
 ```
+
+Automatizarea compilării, semnării și publicării este documentată în [Release automation](release-automation.md).

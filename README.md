@@ -134,7 +134,9 @@ The Linux installer applies to user-local CMake installs and leaves distribution
 packages under their original package manager. Builds without a configured Ed25519
 public key refuse release offers. The source-build version defaults to
 `0.0.0-dev.0`. See the [Update Center guide](docs/application-updates.md)
-for compatibility, packaging, signing and rollback.
+for compatibility, packaging, signing and rollback. See
+[Release automation](docs/release-automation.md) for the GitHub Actions
+workflow and approval process.
 
 #### Binary Desktop bundle
 

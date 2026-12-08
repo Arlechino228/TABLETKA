@@ -35,11 +35,16 @@ private Q_SLOTS:
         QJsonArray assets;
         for (const auto &name : {asset, QStringLiteral("TABLETKA-update.json"), QStringLiteral("TABLETKA-update.sig")})
             assets.append(QJsonObject{{"name", name}});
-        const QJsonArray releases{QJsonObject{{"tag_name", "v2.0.0-beta.2"}, {"assets", assets}},
+        auto windowsAssets = assets;
+        windowsAssets.replace(0, QJsonObject{{"name", "TABLETKA-Setup-x64.exe"}});
+        const QJsonArray releases{QJsonObject{{"tag_name", "v2.1.0"}, {"assets", windowsAssets}},
+                                  QJsonObject{{"tag_name", "v2.0.0-beta.2"}, {"assets", assets}},
                                   QJsonObject{{"tag_name", "v1.1.0"}, {"assets", assets}},
                                   QJsonObject{{"tag_name", "v3.0.0"}, {"assets", QJsonArray{}}},
                                   QJsonObject{{"tag_name", "v4.0.0"}, {"draft", true}, {"assets", assets}}};
         QCOMPARE(Update::selectRelease(releases, Update::Version::parse("1.0.0"), 0, asset), "v1.1.0");
+        QCOMPARE(Update::selectRelease(releases, Update::Version::parse("1.0.0"), 0,
+                                       "TABLETKA-Setup-x64.exe"), "v2.1.0");
         QCOMPARE(Update::selectRelease(releases, Update::Version::parse("1.0.0"), 1, asset), "v2.0.0-beta.2");
         QVERIFY(Update::selectRelease(releases, Update::Version::parse("2.0.0"), 2, asset).isEmpty());
         QVERIFY(Update::selectRelease({}, Update::Version::parse("1.0.0"), 2, asset).isEmpty());

@@ -1,45 +1,280 @@
-name: Build Linux update test package
+name: TABLETKA update release
 
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Build SemVer
+      platform:
+        description: Platform
+        type: choice
+        options: [Linux, Windows, Both]
         required: true
-        default: '0.0.0-dev.0'
+      version:
+        description: SemVer without v, for example 1.2.0-dev.3
         type: string
+        required: true
+      channel:
+        description: Channel
+        type: choice
+        options: [Development, Beta, Stable]
+        required: true
+      changelog:
+        description: Optional release notes
+        type: string
+        required: false
+      mode:
+        description: Release mode
+        type: choice
+        options: [Build and test only, Prepare release, Publish release]
+        required: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: tabletka-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+  PYTHONDONTWRITEBYTECODE: '1'
+
 jobs:
-  package:
+  plan:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    container: archlinux:base-devel
+    runs-on: ubuntu-24.04
+    outputs:
+      channel: ${{ steps.plan.outputs.channel }}
+      platform: ${{ steps.plan.outputs.platform }}
+      windows: ${{ steps.plan.outputs.windows }}
     steps:
-      - name: Install Linux build dependencies
-        run: |
-          pacman -Syu --noconfirm --needed git cmake ninja pkgconf python openssl libarchive \
-            qt6-base qt6-declarative qt6-shadertools qt6-tools \
-            kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem kservice kio baloo \
-            kirigami layer-shell-qt dbus libpulse polkit
-      - uses: actions/checkout@v4
-      - name: Build Release
-        env:
-          TABLETKA_BUILD_SEMVER: ${{ inputs.version }}
-          TABLETKA_BUILD_PUBLIC_KEY: ${{ vars.TABLETKA_UPDATE_PUBLIC_KEY }}
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            "-DTABLETKA_VERSION=$TABLETKA_BUILD_SEMVER" \
-            "-DTABLETKA_UPDATE_PUBLIC_KEY=$TABLETKA_BUILD_PUBLIC_KEY"
-          cmake --build build --parallel 4
-      - name: Run CTest
-        run: dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error
-      - name: Assemble unsigned test files
-        run: python3 scripts/package-linux-update.py build build/update-artifacts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          name: TABLETKA-Arch-x86_64-unsigned-test
-          path: build/update-artifacts
+          persist-credentials: false
+      - name: Validate release request and snapshot Windows source
+        id: plan
+        env:
+          REQUEST_PLATFORM: ${{ inputs.platform }}
+          REQUEST_CHANNEL: ${{ inputs.channel }}
+          RELEASE_MODE: ${{ inputs.mode }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          platform=${REQUEST_PLATFORM,,}
+          channel=${REQUEST_CHANNEL,,}
+          python3 scripts/release/pipeline.py validate --platform "$platform" --channel "$channel" \
+            --version "$RELEASE_VERSION" --key "$(cat data/update-public-key.hex)"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/release
+          if [[ "$RELEASE_MODE" != "Build and test only" ]]; then
+            bash scripts/release/check-version.sh "$RELEASE_VERSION"
+          fi
+          windows=
+          if [[ "$platform" != linux ]]; then
+            ref=$(git ls-remote --exit-code origin refs/heads/develop-windows)
+            windows=${ref%%$'\t'*}
+            [[ "$windows" =~ ^[0-9a-f]{40}$ ]]
+          fi
+          printf 'platform=%s\nchannel=%s\nwindows=%s\n' "$platform" "$channel" "$windows" >> "$GITHUB_OUTPUT"
+          printf 'Linux / release orchestration: `%s`\n\nWindows: `%s`\n' "$GITHUB_SHA" "${windows:-omitted}" >> "$GITHUB_STEP_SUMMARY"
+
+  linux:
+    needs: plan
+    if: needs.plan.outputs.platform != 'windows'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: manjaro
+            image: manjarolinux/base@sha256:bbf1f1d746f28e138eea610e140d2f28cbb5b7c5da2fbff034b883527aa604e9
+          - distro: arch
+            image: archlinux:base-devel@sha256:4ae23828f35c51930f5c86bb48832100e371907cd9762bd1a1ff5dcee6dae062
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install Linux dependencies
+        env:
+          DISTRO: ${{ matrix.distro }}
+        run: |
+          keyrings=(archlinux-keyring)
+          if [[ "$DISTRO" == manjaro ]]; then keyrings+=(manjaro-keyring); fi
+          pacman -Sy --noconfirm --needed "${keyrings[@]}"
+          pacman -Syu --noconfirm --needed git base-devel cmake ninja pkgconf python openssl libarchive \
+            qt6-base qt6-declarative qt6-shadertools qt6-tools qt6-wayland \
+            kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem kservice kio baloo \
+            kirigami layer-shell-qt dbus libpulse polkit plasma-pa plasma-workspace kitemmodels
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build, test and package Linux x86_64
+        env:
+          RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
+          DISTRO: ${{ matrix.distro }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          public_key=$(cat data/update-public-key.hex)
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            "-DTABLETKA_VERSION=$RELEASE_VERSION" "-DTABLETKA_UPDATE_PUBLIC_KEY=$public_key"
+          cmake --build build --parallel 4
+          dbus-run-session -- ctest --test-dir build --output-on-failure --no-tests=error
+          ldd build/dynamic-island build/tabletka-update-helper > build/runtime-dependencies.txt
+          if grep -F 'not found' build/runtime-dependencies.txt; then exit 1; fi
+          bash scripts/package-linux-desktop.sh build release-linux
+          if [[ "$DISTRO" == manjaro ]]; then
+            python3 scripts/package-linux-update.py build release-linux
+            python3 scripts/release/pipeline.py record --platform linux --version "$RELEASE_VERSION" \
+              --channel "$RELEASE_CHANNEL" --key "$public_key" --source "$GITHUB_SHA" --folder release-linux
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-${{ matrix.distro }}-${{ github.run_attempt }}
+          path: release-linux/
           if-no-files-found: error
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.platform != 'linux'
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.plan.outputs.windows }}
+          path: windows
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build, test and package Windows x64
+        shell: pwsh
+        env:
+          RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
+          WINDOWS_SOURCE: ${{ needs.plan.outputs.windows }}
+        run: ./scripts/release/build-windows.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-${{ github.run_attempt }}
+          path: |
+            windows/dist/windows/TABLETKA-Setup-x64.exe
+            windows/dist/windows/TABLETKA-Portable-x64.zip
+            windows/dist/windows/provenance.json
+          if-no-files-found: error
+
+  prepare:
+    needs: [plan, linux, windows]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && inputs.mode != 'Build and test only'
+          && (needs.linux.result == 'success' || needs.plan.outputs.platform == 'windows')
+          && (needs.windows.result == 'success' || needs.plan.outputs.platform == 'linux') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.plan.outputs.platform != 'windows'
+        with:
+          name: linux-manjaro-${{ github.run_attempt }}
+          path: packages/linux
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.plan.outputs.platform != 'linux'
+        with:
+          name: windows-${{ github.run_attempt }}
+          path: packages/windows
+      - name: Assemble unsigned release candidate
+        env:
+          PLATFORM: ${{ needs.plan.outputs.platform }}
+          RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
+          WINDOWS_SOURCE: ${{ needs.plan.outputs.windows }}
+          RELEASE_NOTES: ${{ inputs.changelog }}
+        run: |
+          python3 scripts/release/pipeline.py prepare --platform "$PLATFORM" --version "$RELEASE_VERSION" \
+            --channel "$RELEASE_CHANNEL" --key "$(cat data/update-public-key.hex)" \
+            --source "$GITHUB_SHA" --windows-source "$WINDOWS_SOURCE" --artifacts packages --folder candidate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-candidate-${{ github.run_attempt }}
+          path: candidate/
+          if-no-files-found: error
+
+  sign:
+    needs: [plan, prepare]
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'Publish release'
+    runs-on: ubuntu-24.04
+    environment: tabletka-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.plan.outputs.platform != 'windows'
+        with:
+          name: linux-manjaro-${{ github.run_attempt }}
+          path: packages/linux
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.plan.outputs.platform != 'linux'
+        with:
+          name: windows-${{ github.run_attempt }}
+          path: packages/windows
+      - name: Validate and sign release
+        env:
+          PLATFORM: ${{ needs.plan.outputs.platform }}
+          RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
+          WINDOWS_SOURCE: ${{ needs.plan.outputs.windows }}
+          RELEASE_NOTES: ${{ inputs.changelog }}
+          TABLETKA_UPDATE_PRIVATE_KEY: ${{ secrets.TABLETKA_UPDATE_PRIVATE_KEY }}
+          TABLETKA_UPDATE_KEY_PASSWORD: ${{ secrets.TABLETKA_UPDATE_KEY_PASSWORD }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          python3 scripts/release/pipeline.py sign --platform "$PLATFORM" --version "$RELEASE_VERSION" \
+            --channel "$RELEASE_CHANNEL" --key "$(cat data/update-public-key.hex)" \
+            --source "$GITHUB_SHA" --windows-source "$WINDOWS_SOURCE" --artifacts packages --folder signed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-release-${{ github.run_attempt }}
+          path: signed/
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, sign]
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'Publish release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: signed-release-${{ github.run_attempt }}
+          path: signed
+      - name: Verify and publish without replacing an existing release
+        env:
+          PLATFORM: ${{ needs.plan.outputs.platform }}
+          RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/release/pipeline.py verify --platform "$PLATFORM" --version "$RELEASE_VERSION" \
+            --channel "$RELEASE_CHANNEL" --key "$(cat data/update-public-key.hex)" --folder signed
+          bash scripts/release/check-version.sh "$RELEASE_VERSION"
+          tag="v$RELEASE_VERSION"
+          # The ref creation API is atomic and refuses an existing version.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" --silent
+          flags=(--latest=false)
+          if [[ "$RELEASE_CHANNEL" != stable ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$tag" signed/* --verify-tag --draft "${flags[@]}" \
+            --title "TABLETKA $RELEASE_VERSION" --notes-file signed/CHANGELOG.md
+          expected=$(cd signed && printf '%s\n' * | sort)
+          uploaded=$(gh release view "$tag" --json assets --jq '.assets[].name' | sort)
+          [[ "$uploaded" == "$expected" ]]
+          gh release edit "$tag" --draft=false "${flags[@]}"

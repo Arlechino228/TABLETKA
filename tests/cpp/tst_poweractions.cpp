@@ -26,6 +26,11 @@ public:
     bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override
     {
         const auto method = message.member();
+        if (message.interface() == QLatin1String("org.freedesktop.DBus.Introspectable")
+            && method == QLatin1String("Introspect")) {
+            const QString xml = QStringLiteral("<node>%1</node>").arg(introspect(message.path()));
+            return connection.send(message.createReply(QVariant(xml)));
+        }
         if (method.startsWith(QLatin1String("Can"))) {
             const QString status = method == QLatin1String("CanHibernate") ? "na"
                                   : method == QLatin1String("CanReboot") ? "challenge" : "yes";
@@ -59,7 +64,11 @@ private Q_SLOTS:
         QVERIFY(!address.isEmpty());
         qputenv("DBUS_SYSTEM_BUS_ADDRESS", address);
         qDBusRegisterMetaType<QList<QVariantMap>>();
-        auto bus = QDBusConnection::sessionBus();
+        // Keep the service on its own connection so introspection always goes
+        // through D-Bus, including lock and logout on the session bus.
+        auto bus = QDBusConnection::connectToBus(QString::fromUtf8(address),
+                                                  QStringLiteral("tabletka-power-mock"));
+        QVERIFY(bus.isConnected());
         MockPower mock;
         QVERIFY(bus.registerService("org.freedesktop.login1"));
         QVERIFY(bus.registerService("org.freedesktop.ScreenSaver"));
