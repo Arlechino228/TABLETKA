@@ -112,7 +112,8 @@ jobs:
           RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
           DISTRO: ${{ matrix.distro }}
         run: |
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          # The host owns the mounted workspace and the container runs as root.
+          [[ "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" == "$GITHUB_SHA" ]]
           public_key=$(cat data/update-public-key.hex)
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             "-DTABLETKA_VERSION=$RELEASE_VERSION" "-DTABLETKA_UPDATE_PUBLIC_KEY=$public_key"
