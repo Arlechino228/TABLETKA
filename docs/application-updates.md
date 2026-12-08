@@ -153,3 +153,57 @@ Tests for Windows need MSVC x64 builds, installer and portable fixtures,
 startup acknowledgement, broken-update recovery, settings epoch handling,
 and shortcut behavior on Windows 10 and 11. The Linux changes do not perform
 a branch merge or change the Windows workflow.
+
+## Local signing setup for 1.2.0 development builds
+
+Run the following from the repository in a terminal to try the existing
+encrypted key. The script reads its passphrase once without echo and passes it
+to OpenSSL through file descriptors. On success it saves the
+verified public PEM and raw hexadecimal key outside the repository.
+
+```bash
+bash scripts/initialize-signing-key.sh --recover
+```
+
+If the password is unavailable and the existing key is unused, run
+`bash scripts/initialize-signing-key.sh` instead. It creates a new encrypted
+Ed25519 key at `~/.config/tabletka-signing/tabletka-ed25519-private.pem`
+and leaves the original `tabletka-private.pem` in place. Key generation asks for
+the passphrase and its confirmation once. Both modes sign and
+verify a probe before saving the public files. Existing output files are
+never overwritten.
+
+Build and install the initial version with the verified key:
+
+```bash
+TABLETKA_SIGNING_DIR="$HOME/.config/tabletka-signing"
+TABLETKA_RELEASE_PUBLIC=$(cat "$TABLETKA_SIGNING_DIR/tabletka-ed25519-public.hex")
+cmake -S . -B build-local -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DTABLETKA_VERSION=1.2.0-dev.1 \
+  "-DTABLETKA_UPDATE_PUBLIC_KEY=$TABLETKA_RELEASE_PUBLIC"
+cmake --build build-local --parallel 4
+"$HOME/.local/bin/dynamic-island" --quit
+cmake --install build-local --component Desktop
+"$HOME/.local/bin/dynamic-island" --settings
+```
+
+Select **Development** in Update Center if an older preference was already
+saved. Builds without a saved channel use the build version's channel.
+
+Use the same public key for the candidate build. Choose a fresh local output
+directory before packaging. Use the original private PEM path when recovery
+succeeded.
+
+```bash
+TABLETKA_SIGN_KEY="$TABLETKA_SIGNING_DIR/tabletka-ed25519-private.pem"
+TABLETKA_DIST=$(mktemp -d /tmp/tabletka-1.2.0-dev.2.XXXXXX)
+cmake -S . -B build-local -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DTABLETKA_VERSION=1.2.0-dev.2 \
+  "-DTABLETKA_UPDATE_PUBLIC_KEY=$TABLETKA_RELEASE_PUBLIC"
+cmake --build build-local --parallel 4
+python3 scripts/package-linux-update.py build-local "$TABLETKA_DIST" --notes "Development update 1.2.0-dev.2"
+openssl pkeyutl -sign -rawin -inkey "$TABLETKA_SIGN_KEY" \
+  -in "$TABLETKA_DIST/TABLETKA-update.json" -out "$TABLETKA_DIST/TABLETKA-update.sig"
+openssl pkeyutl -verify -rawin -pubin -inkey "$TABLETKA_SIGNING_DIR/tabletka-ed25519-public.pem" \
+  -in "$TABLETKA_DIST/TABLETKA-update.json" -sigfile "$TABLETKA_DIST/TABLETKA-update.sig"
+```

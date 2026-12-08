@@ -109,7 +109,7 @@ private Q_SLOTS:
         AppUpdater updater(&transport, {}, fixture());
         updater.check();
         QCOMPARE(transport.requests, 0);
-        QVERIFY(updater.property("status").toString().contains("not configured"));
+        QVERIFY(updater.property("status").toString().contains("no trusted update signing key"));
         QVERIFY(!updater.canDownload());
     }
 

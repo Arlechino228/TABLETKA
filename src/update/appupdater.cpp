@@ -39,7 +39,10 @@ AppUpdater::AppUpdater(QNetworkAccessManager *transport, QByteArray key, UpdateT
       m_network(transport ? transport : new QNetworkAccessManager(this)), m_key(std::move(key)),
       m_target(std::move(target))
 {
-    m_status = history().isEmpty() ? QString{} : history().last().toMap().value("status").toString();
+    const auto records = history();
+    m_status = records.isEmpty() ? QString{} : records.last().toMap().value("status").toString();
+    if (m_key.size() != 32)
+        m_status = tr("This build has no trusted update signing key. Install a build configured with the release public key.");
     const auto poll = [this] {
         const auto last = m_settings.value(QStringLiteral("checked")).toDateTime();
         if (automaticCheck() && m_key.size() == 32
@@ -89,7 +92,12 @@ QString AppUpdater::currentVersion() const { return QStringLiteral(TABLETKA_VERS
 bool AppUpdater::automaticCheck() const { return m_settings.value(QStringLiteral("check"), true).toBool(); }
 bool AppUpdater::automaticDownload() const { return m_settings.value(QStringLiteral("download"), false).toBool(); }
 bool AppUpdater::notifications() const { return m_settings.value(QStringLiteral("notifications"), true).toBool(); }
-int AppUpdater::channel() const { return qBound(0, m_settings.value(QStringLiteral("channel"), 0).toInt(), 2); }
+int AppUpdater::channel() const
+{
+    const auto version = Update::Version::parse(currentVersion());
+    const int defaultChannel = version.valid() ? version.channel() : 0;
+    return qBound(0, m_settings.value(QStringLiteral("channel"), defaultChannel).toInt(), 2);
+}
 void AppUpdater::setAutomaticCheck(bool value) { set(QStringLiteral("check"), value); }
 void AppUpdater::setAutomaticDownload(bool value) { set(QStringLiteral("download"), value); }
 void AppUpdater::setNotifications(bool value) { set(QStringLiteral("notifications"), value); }
@@ -196,7 +204,11 @@ void AppUpdater::check()
         return;
     clearOffer();
     const auto key = m_key;
-    if (key.size() != 32 || !m_target.compatiblePackage || !Update::Version::parse(currentVersion()).valid()) {
+    if (key.size() != 32) {
+        fail(tr("This build has no trusted update signing key. Install a build configured with the release public key."));
+        return;
+    }
+    if (!m_target.compatiblePackage || !Update::Version::parse(currentVersion()).valid()) {
         fail(tr("This build is not configured for signed updates on this platform."));
         return;
     }
@@ -213,7 +225,8 @@ void AppUpdater::check()
         }
         m_tag = Update::selectRelease(releases.array(), Update::Version::parse(currentVersion()), channel(), m_target.asset);
         if (m_tag.isEmpty()) {
-            fail(tr("No compatible newer release was found in the GitHub response for this channel."));
+            const QStringList channels{tr("Stable"), tr("Beta"), tr("Development")};
+            fail(tr("No compatible newer release was found on the %1 channel.").arg(channels.at(channel())));
             return;
         }
         const auto version = m_tag.startsWith(QLatin1Char('v')) ? m_tag.mid(1) : m_tag;
