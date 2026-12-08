@@ -64,6 +64,42 @@ private Q_SLOTS:
         QVERIFY(!Update::linuxPackage("{broken", "2.0.0", "v2.0.0", "x86_64", "fixture").size);
     }
 
+    void developmentToBetaUsesSemVer()
+    {
+        const auto installed = Update::Version::parse("1.2.0-dev.2");
+        QVERIFY(!Update::eligible(Update::Version::parse("1.2.0-beta.1"), installed, 1));
+        QVERIFY(Update::eligible(Update::Version::parse("1.2.1-beta.1"), installed, 1));
+    }
+
+    void mixedPlatformManifest()
+    {
+        const auto linuxAsset = Update::packageName();
+        const QString setup = "TABLETKA-Setup-x64.exe";
+        const QString portable = "TABLETKA-Portable-x64.zip";
+        const QString tag = "v1.2.0-beta.1";
+        const QString version = "1.2.0-beta.1";
+        const QJsonObject windowsSetup{{"size", 11}, {"sha256", QString(64, 'b')}, {"platform", "windows"}};
+        const QJsonObject windowsPortable{{"size", 12}, {"sha256", QString(64, 'c')}, {"platform", "windows"}};
+        const QJsonObject linuxEntry{{"size", 13}, {"sha256", QString(64, 'a')}, {"platform", "linux"},
+            {"architecture", "x86_64"}, {"type", "local-desktop"}, {"abi", "fixture"}, {"settingsEpoch", 1},
+            {"url", Update::assetUrl(tag, linuxAsset).toString()}};
+        QJsonObject packages{{setup, windowsSetup}, {portable, windowsPortable},
+            {"TABLETKA-Linux-x86_64-Desktop-1.2.0-beta.1.tar.gz", QJsonObject{{"size", 42}}}};
+        const auto manifest = [&] {
+            return QJsonDocument(QJsonObject{{"schema", 1}, {"version", version}, {"channel", "beta"},
+                {"packages", packages}}).toJson();
+        };
+        QVERIFY(!Update::linuxPackage(manifest(), version, tag, "x86_64", "fixture").size);
+        packages.insert(linuxAsset, linuxEntry);
+        QCOMPARE(Update::linuxPackage(manifest(), version, tag, "x86_64", "fixture").size, 13);
+        QCOMPARE(Update::package(manifest(), version, setup).size, 11);
+        QCOMPARE(Update::package(manifest(), version, portable).size, 12);
+        QJsonObject wrongPlatform = linuxEntry;
+        wrongPlatform.insert("platform", "windows");
+        packages.insert(linuxAsset, wrongPlatform);
+        QVERIFY(!Update::linuxPackage(manifest(), version, tag, "x86_64", "fixture").size);
+    }
+
     void signature()
     {
         // RFC 8032 test vector 2, one byte message.

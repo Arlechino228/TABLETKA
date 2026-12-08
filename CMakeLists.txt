@@ -68,13 +68,17 @@ endif()
 add_library(tabletka_update_core STATIC src/update/updateverification.cpp src/update/updateverification.h)
 target_include_directories(tabletka_update_core PUBLIC src/update ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(tabletka_update_core PUBLIC Qt6::Core PRIVATE OpenSSL::Crypto)
+# Shared Qt Network client. The executable supplies the platform-specific UpdateTarget.
+add_library(tabletka_update_client STATIC src/update/appupdater.cpp src/update/appupdater.h)
+target_link_libraries(tabletka_update_client PUBLIC tabletka_update_core Qt6::Network)
+
 add_library(tabletka_update_linux STATIC src/update/linuxupdate.cpp src/update/linuxupdate.h)
 target_link_libraries(tabletka_update_linux PUBLIC tabletka_update_core PRIVATE LibArchive::LibArchive)
 add_executable(tabletka-update-helper src/update/updatehelper.cpp)
 target_link_libraries(tabletka-update-helper PRIVATE tabletka_update_linux)
 install(TARGETS tabletka-update-helper RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Desktop)
 
-qt_add_executable(dynamic-island src/main.cpp src/linuxdesktop.cpp src/linuxdesktop.h src/update/appupdater.cpp src/update/appupdater.h src/update/linuxupdatetarget.cpp)
+qt_add_executable(dynamic-island src/main.cpp src/linuxdesktop.cpp src/linuxdesktop.h src/update/linuxupdatetarget.cpp)
 qt_add_qml_module(dynamic-island
     URI Island
     RESOURCES qml/fan.svg qml/charging.svg qml/raindrop.svg qml/snowflake.svg
@@ -85,7 +89,7 @@ target_include_directories(dynamic-island PRIVATE src)
 qt_add_resources(dynamic-island "kwin" PREFIX "/" FILES data/kwin/fullscreen.js data/tabletka.svg)
 qt_add_shaders(dynamic-island "shaders" PREFIX "/" FILES shaders/aurora.frag shaders/wave.frag shaders/fireflies.frag)
 target_compile_definitions(dynamic-island PRIVATE TABLETKA_CPU_HELPER="${TABLETKA_CPU_HELPER_DIR}/tabletka-cpu-policy")
-target_link_libraries(dynamic-island PRIVATE tabletka_update_linux tabletka_search tabletka_cpupolicy Qt6::Widgets Qt6::Quick Qt6::DBus Qt6::Network Qt6::Concurrent KF6::CalendarCore KF6::GuiAddons KF6::ConfigCore KF6::IdleTime KF6::GlobalAccel KF6::WindowSystem PkgConfig::DBUS1 PkgConfig::PULSE LayerShellQt::Interface)
+target_link_libraries(dynamic-island PRIVATE tabletka_update_client tabletka_update_linux tabletka_search tabletka_cpupolicy Qt6::Widgets Qt6::Quick Qt6::DBus Qt6::Network Qt6::Concurrent KF6::CalendarCore KF6::GuiAddons KF6::ConfigCore KF6::IdleTime KF6::GlobalAccel KF6::WindowSystem PkgConfig::DBUS1 PkgConfig::PULSE LayerShellQt::Interface)
 
 install(TARGETS dynamic-island RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT Desktop)
 
@@ -103,8 +107,8 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 qt_add_executable(tst_updateverification tests/cpp/tst_updateverification.cpp)
 target_link_libraries(tst_updateverification PRIVATE tabletka_update_linux Qt6::Test)
 add_test(NAME cpp_updateverification COMMAND tst_updateverification)
-qt_add_executable(tst_appupdater tests/cpp/tst_appupdater.cpp src/update/appupdater.cpp src/update/appupdater.h src/update/linuxupdatetarget.cpp)
-target_link_libraries(tst_appupdater PRIVATE tabletka_update_linux OpenSSL::Crypto Qt6::Network Qt6::Test)
+qt_add_executable(tst_appupdater tests/cpp/tst_appupdater.cpp src/update/linuxupdatetarget.cpp)
+target_link_libraries(tst_appupdater PRIVATE tabletka_update_client tabletka_update_linux OpenSSL::Crypto Qt6::Test)
 add_test(NAME cpp_appupdater COMMAND tst_appupdater)
 
 
