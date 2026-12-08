@@ -84,7 +84,11 @@ For Windows 10 x64 (1809 or later) and Windows 11 x64, use the Windows x64 build
 
 Git, Node.js, Python, CMake, Qt and Visual Studio are needed only as applicable to development. End users can run either package without installing those tools.
 
-The native Windows backend targets Windows 10 x64 (version 1809 or later) and Windows 11 x64. The MSVC Release build has run on Windows 11. Hardware-dependent features and Windows 10 compatibility still need verification on representative devices. [Qt 6.8 platform requirements](https://doc.qt.io/qt-6.8/windows.html) · [Windows media session requirements](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
+The native x64 Release build and both packages have been tested on Windows 11. Windows 10 and a clean Windows 11 installation remain to be tested. [Qt 6.8 platform requirements](https://doc.qt.io/qt-6.8/windows.html) · [Windows media session requirements](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager)
+
+#### Island, launcher and Search
+
+Windows shares the Linux QML design and the five Smart Behavior modes. Use **Settings ? Smart Behavior** for Adaptive Position and per-application rules. Use **Search** in the tray or **Ctrl+Alt+Space** to find applications and files, use the calculator, or open system settings. Application results come from Start Menu and AppsFolder. File search uses Windows Search and can fall back to a bounded scan. You can also run `TABLETKA.exe --search` or `TABLETKA.exe --settings` to open the corresponding view in the running instance.
 
 #### Build and run with MSVC
 
@@ -111,22 +115,18 @@ This procedure runs from a development environment with Qt and KF6 available. If
 To build both packages, open an x64 Visual Studio developer shell with Ninja and Inno Setup 6.7 available. From the repository root, run the following command with paths to your Craft installation and Inno Setup compiler.
 
 ```powershell
-./packaging/windows/build.ps1 -CraftRoot ./build/craft -InnoCompiler ./build/inno/ISCC.exe
+./packaging/windows/build.ps1 -CraftRoot ./build/craft -InnoCompiler ./build/inno/ISCC.exe -Version 1.2.0-dev.3
 ```
 
-The script builds Release, runs CTest, checks startup from the staged distribution, and writes both packages to `dist/windows`. The **Windows x64 packages** workflow uploads the two files as workflow artifacts.
+The script builds Release, runs CTest, checks startup with a Windows-only PATH, and writes both packages to `dist/windows`. The **Windows x64 packages** workflow uploads the packages and unsigned Windows metadata as workflow artifacts.
 
 ### Application updates
 
-Open **Settings → Updates** for the current version, release notes, download progress, and update preferences. Stable follows normal releases, Beta includes beta and release candidates, and Development includes development prereleases. Switching channels does not downgrade an installed version. Automatic checking starts shortly after launch and repeats every six hours. Automatic download and installation are opt-in. Installation restarts TABLETKA.
+Open **Settings ? Updates** for the selected channel, release notes, download progress and update history. The Development channel includes development prereleases. The updater checks the Ed25519 manifest signature and the package SHA-256 digest and rejects downgrades. Automatic checking and downloading have separate settings. Installation requires confirmation.
 
-Windows Inno Setup installs keep their existing shortcuts and sign-in startup choice. Windows and Linux portable packages update in their original folder through a temporary helper. The helper keeps a copy of the previous application files until the new version renders and acknowledges startup. If installation or startup fails, it attempts to restore the previous files and restart them. User profile settings, notes and preferences stay in their existing locations. Keep the application in a dedicated writable folder. On Linux, distro packages and system-wide builds must be updated by their original installation method. The provided Linux x86_64 portable archive requires compatible system libraries such as those on the Arch Linux build runner.
+Windows chooses the Setup EXE for a registered Inno installation or the ZIP for a marked portable installation. The update helper keeps a backup until the new version acknowledges startup and attempts to restore the previous files if installation or startup fails. On Linux, the signed local Desktop update uses a separate Linux x86_64 archive matched to the distribution ABI.
 
-### Signing an update release
-
-GitHub Releases uses a detached Ed25519 signature over the JSON manifest. The manifest contains the release version, notes, and SHA-256 digest and byte size of each package. Configure `TABLETKA_UPDATE_PUBLIC_KEY` as a repository variable containing the 32-byte raw Ed25519 public key in hexadecimal. The Windows build script accepts `-UpdatePublicKey`, and CMake accepts `-DTABLETKA_UPDATE_PUBLIC_KEY=...`. Builds without a key reject release metadata and packages.
-
-Keep the PEM private key in the protected GitHub environment `tabletka-release` as `TABLETKA_UPDATE_PRIVATE_KEY_PEM`. Configure required reviewers on that environment before enabling publication. The **Prepare TABLETKA update release** workflow runs manually on `develop-windows` and builds both platform artifacts. Publishing additionally requires the publish option, an existing `v<version>` tag on the selected commit, and the protected signing key. The public key compiled into the builds must match the signing key.
+Windows builds use the public key in `data/update-public-key.hex`, which matches Linux `v1.2.0-dev.2`. For the Manjaro and Windows build commands, common schema 1 manifest, and signing handoff, see [Common release preparation](docs/common-release.md).
 
 #### Native checks on a Windows computer
 
@@ -143,7 +143,7 @@ Keep the PEM private key in the protected GitHub environment `tabletka-release` 
 - Battery percentage, AC connection, discharging estimate and the standard installed Windows power plans are supported by the backend. Battery health, wattage, charge-time estimates and Windows 11 power-mode overlays are outside this implementation. The lock action is available from the power panel.
 - The Core Audio mixer controls the current default input and output and the output's audio sessions. Use Windows Settings to change the default device. Session discovery runs only while the mixer is visible. Level meters and WASAPI loopback capture run on demand. DRM-protected audio and unsupported endpoint formats can yield no spectrum. [WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)
 - Media controls and artwork depend on the session's published capabilities and metadata. Application audio levels are available in the mixer. The media-session API supplies no per-player volume slider.
-- Windows system notification history, global shortcuts, fullscreen detection, background job tracking, system blur, Wi-Fi and Bluetooth controls, Windows Update integration and OEM hardware controls retain their QML components and await native adapters.
+- Windows system notification history, background job tracking, system blur, Wi-Fi and Bluetooth controls, Windows Update integration and OEM hardware controls still lack native integrations. Manual rollback and recovery after forced termination of the updater remain unimplemented. Browser-specific Adaptive Position behavior, cross-process click-through, AppBar across multiple monitors and mixed DPI remain to be validated. See the [Windows validation report](docs/windows-port.md).
 
 ---
 

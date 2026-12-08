@@ -6,11 +6,16 @@ on:
   pull_request:
     branches: [develop-windows]
   workflow_dispatch:
+    inputs:
+      version:
+        description: Build version without v
+        type: string
+        default: '1.2.0-dev.3'
   workflow_call:
     inputs:
       version:
         type: string
-        default: '1.1.0-dev.2'
+        default: '1.2.0-dev.3'
 
 permissions:
   contents: read
@@ -36,7 +41,7 @@ jobs:
           $bootstrap = "$PWD/build/tooling/CraftBootstrap.py"
           $env:CRAFT_LOG_FILE = "$PWD/build/tooling/craft.log"
           Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/KDE/craft/master/setup/CraftBootstrap.py -OutFile $bootstrap
-         python $bootstrap --prefix $prefix --branch master --use-defaults
+          python $bootstrap --prefix $prefix --branch master --use-defaults
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python "$prefix/craft/bin/craft.py" libs/qt6/qtbase libs/qt6/qtdeclarative libs/qt6/qtshadertools libs/qt6/qttools kde/frameworks/tier1/kirigami kde/frameworks/tier1/kcalendarcore kde/frameworks/tier3/kiconthemes kde/frameworks/tier1/breeze-icons
           exit $LASTEXITCODE
@@ -53,8 +58,7 @@ jobs:
           exit $installer.ExitCode
       - name: Build, test and package
         env:
-          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.1.0-dev.2' }}
-          TABLETKA_UPDATE_PUBLIC_KEY: ${{ vars.TABLETKA_UPDATE_PUBLIC_KEY }}
+          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.2.0-dev.3' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $vswhere = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -62,7 +66,14 @@ jobs:
           if (-not $vs) { throw 'Visual Studio 2022 x64 build tools were not found.' }
           Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
-          ./packaging/windows/build.ps1 -CraftRoot ./build/craft -InnoCompiler ./build/inno/ISCC.exe -Version $env:TABLETKA_RELEASE_VERSION -UpdatePublicKey $env:TABLETKA_UPDATE_PUBLIC_KEY
+          $buildOptions = @{
+            CraftRoot = './build/craft'
+            InnoCompiler = './build/inno/ISCC.exe'
+            Version = $env:TABLETKA_RELEASE_VERSION
+          }
+          ./packaging/windows/build.ps1 @buildOptions
+          python ./packaging/prepare-update-manifest.py --version $env:TABLETKA_RELEASE_VERSION --windows-dir dist/windows --notes "Windows build metadata" --output dist/windows/TABLETKA-update-windows.json
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with:
           name: TABLETKA-Windows-x64
@@ -70,3 +81,4 @@ jobs:
           path: |
             dist/windows/TABLETKA-Setup-x64.exe
             dist/windows/TABLETKA-Portable-x64.zip
+            dist/windows/TABLETKA-update-windows.json
