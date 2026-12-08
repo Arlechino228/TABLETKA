@@ -99,13 +99,16 @@ descriptori separați. Executorul de publish are permisiunea contents: write
   compatibilitatea. Selecția existentă nu caută un candidat mai vechi când
   cel mai nou are numele potrivit dar un ABI incompatibil. Formatul
   păstrează schema 1 și protecția împotriva downgrade-urilor.
-- Ultima rulare Windows `48017626653` a eșuat înainte de compilarea
-  TABLETKA. Cache-ul binar Craft nu conținea libunistring 1.4.2, iar
-  curl a înregistrat timeout-uri spre mirrors.kernel.org și exit 35.
-  Workflow-ul main pregătește arhiva din ftp.gnu.org cu hash verificat
-  înainte de bootstrap și reutilizează scriptul Windows pentru build,
-  CTest, smoke și pachete. Declanșatoarele vechi de pe develop-windows
-  rămân cele din acea ramură.
+- Rularea Windows `48017626653` se oprea la descărcarea libunistring.
+  În `48055267282`, libunistring s-a compilat după preîncărcarea arhivei,
+  iar bootstrapul s-a oprit ulterior la linkarea gettext 1.0-2 cu MSVC
+  (LNK2001, simbolul `iconv_ostream_create`). Craft căuta cache-ul
+  MinSizeRel, al cărui manifest răspundea cu HTTP 404. Workflow-ul alege
+  explicit cache-ul oficial KDE 26.10, MSVC 2022 x86_64, RelWithDebInfo
+  înainte de bootstrap și verifică prezența pachetelor critice. Craft
+  verifică arhivele binare după hashurile din manifest. Buildul
+  aplicației rămâne Release, cu CTest, smoke și pachetele Windows din
+  scriptul existent. Declanșatoarele de pe develop-windows sunt păstrate.
 - `cpp_poweractions` obținea 3 acțiuni din 5. Mockul returna o replică
   goală la apelurile explicite Introspect pentru Lock și Logout.
   Testul folosește o conexiune D-Bus proprie pentru mock și răspunde cu

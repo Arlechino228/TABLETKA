@@ -10,23 +10,54 @@ function Download($url, $destination) {
     if ($LASTEXITCODE -ne 0) { throw "Download failed: $url" }
 }
 
-# Craft 26.10 lacked the binary cache entry. Seed the source archive using
-# GNU's origin server before bootstrap can fall back to the failing mirror.
-$cache = "$prefix/download/archives/libs/libunistring"
-New-Item -ItemType Directory -Force $cache | Out-Null
-$archive = "$cache/libunistring-1.4.2.tar.xz"
-Download 'https://ftp.gnu.org/gnu/libunistring/libunistring-1.4.2.tar.xz' $archive
-if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne '5b46e74377ed7409c5b75e7a96f95377b095623b689d8522620927964a41499c') {
-    throw 'libunistring SHA-256 mismatch.'
+$cacheType = 'RelWithDebInfo'
+$cacheUrl = "https://files.kde.org/craft/Qt6/26.10/windows/cl/msvc2022/x86_64/$cacheType"
+$packages = @(
+    'libs/qt6/qtbase', 'libs/qt6/qtdeclarative', 'libs/qt6/qtshadertools', 'libs/qt6/qttools',
+    'kde/frameworks/tier1/kirigami', 'kde/frameworks/tier1/kcalendarcore',
+    'kde/frameworks/tier3/kiconthemes', 'kde/frameworks/tier1/breeze-icons'
+)
+Download "$cacheUrl/manifest.json" "$tools/craft-cache.json"
+$manifest = Get-Content -Raw -LiteralPath "$tools/craft-cache.json" | ConvertFrom-Json -AsHashtable
+$entries = @{}
+foreach ($entry in $manifest.packages['windows-cl-msvc2022-x86_64']) {
+    $entries[$entry.name] = $entry.build
 }
+$bootstrapVersions = @{
+    'libs/libunistring' = '1.4.2'
+    'libs/gettext' = '1.0-2'
+}
+foreach ($package in ($packages + @($bootstrapVersions.Keys))) {
+    $expectedVersion = $bootstrapVersions[$package]
+    $binaryBuilds = @($entries[$package] | Where-Object {
+        $_.files.Binary.checksum -match '^[a-f0-9]{64}$' -and
+            (-not $expectedVersion -or $_.version -eq $expectedVersion)
+    })
+    if ($binaryBuilds.Count -eq 0) { throw "Official KDE Craft cache is missing $package $expectedVersion." }
+}
+Write-Host "Using KDE Craft binary cache: $cacheUrl"
 
 Download "https://codeload.github.com/KDE/craft/zip/$craftCommit" "$tools/craft.zip"
 Expand-Archive "$tools/craft.zip" $tools
 $craftSource = "$tools/craft-$craftCommit"
+$bootstrap = "$craftSource/setup/CraftBootstrap.py"
+$source = Get-Content -Raw -LiteralPath $bootstrap
+# Select the matching cache before bootstrap installs its own dependencies.
+$hook = '    boot.writeSettings()'
+if ([regex]::Matches($source, [regex]::Escape($hook)).Count -ne 1) {
+    throw 'Unexpected pinned Craft bootstrap layout.'
+}
+$source = $source.Replace($hook, ('    boot.setSettingsValue("Compile", "BuildType", "{0}")' -f $cacheType) + "`n" + $hook)
+$hook = '    cmd = []'
+if ([regex]::Matches($source, [regex]::Escape($hook)).Count -ne 1) {
+    throw 'Unexpected pinned Craft bootstrap command layout.'
+}
+$source = $source.Replace($hook, ('    cmd = ["--use-cache", "--buildtype", "{0}"]' -f $cacheType))
+Set-Content -LiteralPath $bootstrap -Value $source -Encoding utf8 -NoNewline
 $env:CRAFT_LOG_FILE = "$tools/craft.log"
-& python "$craftSource/setup/CraftBootstrap.py" --prefix $prefix --localDev $craftSource --use-defaults
+& python $bootstrap --prefix $prefix --localDev $craftSource --use-defaults
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& python "$prefix/craft/bin/craft.py" libs/qt6/qtbase libs/qt6/qtdeclarative libs/qt6/qtshadertools libs/qt6/qttools kde/frameworks/tier1/kirigami kde/frameworks/tier1/kcalendarcore kde/frameworks/tier3/kiconthemes kde/frameworks/tier1/breeze-icons
+& python "$prefix/craft/bin/craft.py" --use-cache --buildtype $cacheType @packages
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $setup = "$tools/innosetup.exe"
