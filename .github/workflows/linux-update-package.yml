@@ -51,7 +51,7 @@ jobs:
       platform: ${{ steps.plan.outputs.platform }}
       windows: ${{ steps.plan.outputs.windows }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
       - name: Validate release request and snapshot Windows source
@@ -104,7 +104,7 @@ jobs:
             qt6-base qt6-declarative qt6-shadertools qt6-tools qt6-wayland \
             kcalendarcore kguiaddons kconfig kidletime kglobalaccel kwindowsystem kservice kio baloo \
             kirigami layer-shell-qt dbus libpulse polkit plasma-pa plasma-workspace kitemmodels
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
       - name: Build, test and package Linux x86_64
@@ -127,7 +127,7 @@ jobs:
             python3 scripts/release/pipeline.py record --platform linux --version "$RELEASE_VERSION" \
               --channel "$RELEASE_CHANNEL" --key "$public_key" --source "$GITHUB_SHA" --folder release-linux
           fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: linux-${{ matrix.distro }}-${{ github.run_attempt }}
           path: release-linux/
@@ -139,10 +139,10 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ needs.plan.outputs.windows }}
           path: windows
@@ -157,7 +157,7 @@ jobs:
           RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
           WINDOWS_SOURCE: ${{ needs.plan.outputs.windows }}
         run: ./scripts/release/build-windows.ps1
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: windows-${{ github.run_attempt }}
           path: |
@@ -174,15 +174,15 @@ jobs:
           && (needs.windows.result == 'success' || needs.plan.outputs.platform == 'linux') }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         if: needs.plan.outputs.platform != 'windows'
         with:
           name: linux-manjaro-${{ github.run_attempt }}
           path: packages/linux
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         if: needs.plan.outputs.platform != 'linux'
         with:
           name: windows-${{ github.run_attempt }}
@@ -197,7 +197,7 @@ jobs:
           python3 scripts/release/pipeline.py prepare --platform "$PLATFORM" --version "$RELEASE_VERSION" \
             --channel "$RELEASE_CHANNEL" --key "$(cat data/update-public-key.hex)" \
             --source "$GITHUB_SHA" --windows-source "$WINDOWS_SOURCE" --artifacts packages --folder candidate
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: unsigned-candidate-${{ github.run_attempt }}
           path: candidate/
@@ -209,16 +209,16 @@ jobs:
     runs-on: ubuntu-24.04
     environment: tabletka-release
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         if: needs.plan.outputs.platform != 'windows'
         with:
           name: linux-manjaro-${{ github.run_attempt }}
           path: packages/linux
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         if: needs.plan.outputs.platform != 'linux'
         with:
           name: windows-${{ github.run_attempt }}
@@ -236,7 +236,7 @@ jobs:
           python3 scripts/release/pipeline.py sign --platform "$PLATFORM" --version "$RELEASE_VERSION" \
             --channel "$RELEASE_CHANNEL" --key "$(cat data/update-public-key.hex)" \
             --source "$GITHUB_SHA" --windows-source "$WINDOWS_SOURCE" --artifacts packages --folder signed
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: signed-release-${{ github.run_attempt }}
           path: signed/
@@ -249,10 +249,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
           name: signed-release-${{ github.run_attempt }}
           path: signed
