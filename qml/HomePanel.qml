@@ -247,6 +247,8 @@ Item {
         menuOpen = false
     }
     signal settingsRequested()
+    signal searchRequested()
+    property bool searchEnabled: false
     property var now: () => new Date()
     property date clock: now()
     function refreshClock() { clock = now() }
@@ -261,8 +263,8 @@ Item {
     // Centred in the gap between the tabs and the buttons, since the panel may hold no clock.
     Row {
         id: clockRow
-        readonly property real gap: (quickSlot.item ? quickSlot.x : settingsButton.x) - tabs.width
-        x: (tabs.width + (quickSlot.item ? quickSlot.x : settingsButton.x) - width) / 2
+        readonly property real gap: (quickSlot.item ? quickSlot.x : searchButton.visible ? searchButton.x : settingsButton.x) - tabs.width
+        x: (tabs.width + (quickSlot.item ? quickSlot.x : searchButton.visible ? searchButton.x : settingsButton.x) - width) / 2
         anchors.verticalCenter: tabs.verticalCenter
         spacing: 8
         Text {
@@ -392,7 +394,7 @@ Item {
     Loader {
         id: quickSlot
         objectName: "quickSlot"
-        anchors.right: settingsButton.left
+        anchors.right: searchButton.visible ? searchButton.left : settingsButton.left
         anchors.rightMargin: 6
         anchors.verticalCenter: tabs.verticalCenter
         active: panel.showQuickButtons
@@ -421,6 +423,24 @@ Item {
         property: "powerActive"
         value: panel.powerActive
         when: quickSlot.item !== null
+    }
+
+    PillButton {
+        id: searchButton
+        objectName: "searchButton"
+        visible: panel.searchEnabled
+        anchors.right: settingsButton.left
+        anchors.rightMargin: 4
+        anchors.verticalCenter: settingsButton.verticalCenter
+        width: 30
+        height: 30
+        padding: 0
+        icon.name: "system-search"
+        icon.width: 15
+        icon.height: 15
+        Accessible.name: qsTr("TABLETKA Search")
+        reducedMotion: panel.reducedMotion
+        onClicked: panel.searchRequested()
     }
 
     PillButton {

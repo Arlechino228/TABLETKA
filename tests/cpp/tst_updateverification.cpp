@@ -2,6 +2,8 @@
 
 #include <QCryptographicHash>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -38,6 +40,47 @@ private Q_SLOTS:
         QVERIFY(!Update::verifySignature(QByteArray::fromHex("72"), signature, {}));
         QVERIFY(!Update::verifySignature(QByteArray::fromHex("72"), signature.chopped(1), key));
     }
+
+    void releaseSelection()
+    {
+        const QJsonArray assets{QJsonObject{{"name", "TABLETKA-Portable-x64.zip"}},
+                                QJsonObject{{"name", "TABLETKA-update.json"}},
+                                QJsonObject{{"name", "TABLETKA-update.sig"}}};
+        const QJsonArray releases{QJsonObject{{"tag_name", "v1.2.0-beta.1"}, {"assets", assets}},
+            QJsonObject{{"tag_name", "v1.2.1-beta.1"}, {"assets", assets}}};
+        const auto installed = Update::Version::parse("1.2.0-dev.2");
+        QCOMPARE(Update::selectRelease(releases, installed, 1, "TABLETKA-Portable-x64.zip"), "v1.2.1-beta.1");
+        QVERIFY(Update::selectRelease(releases, installed, 0, "TABLETKA-Portable-x64.zip").isEmpty());
+        QVERIFY(Update::selectRelease(releases, installed, 1, "TABLETKA-Setup-x64.exe").isEmpty());
+    }
+
+#ifdef Q_OS_WIN
+    void mixedWindowsManifest()
+    {
+        const QString version = QStringLiteral("1.2.1-beta.1");
+        const auto zip = Update::packageName("portable");
+        const auto setup = Update::packageName("inno");
+        const QJsonObject package{{"size", 3}, {"sha256", QString(64, 'a')},
+                                  {"platform", "windows"}, {"architecture", "x86_64"}};
+        auto portable = package;
+        auto installer = package;
+        portable.insert("type", "portable");
+        installer.insert("type", "inno");
+        QJsonObject packages{{zip, portable}, {setup, installer},
+                             {"TABLETKA-Linux-x86_64.tar.gz", QJsonObject{{"platform", "linux"}}}};
+        const auto manifest = [&] {
+            return QJsonDocument(QJsonObject{{"schema", 1}, {"version", version},
+                                             {"channel", "beta"}, {"packages", packages}}).toJson();
+        };
+        QCOMPARE(Update::windowsPackage(manifest(), version, "portable").size, 3);
+        QCOMPARE(Update::windowsPackage(manifest(), version, "inno").size, 3);
+        portable.insert("architecture", "arm64");
+        packages.insert(zip, portable);
+        QVERIFY(!Update::windowsPackage(manifest(), version, "portable").size);
+        packages.insert(setup, package);
+        QVERIFY(!Update::windowsPackage(manifest(), version, "inno").size);
+    }
+#endif
 
     void packageIntegrity()
     {

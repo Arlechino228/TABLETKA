@@ -90,7 +90,7 @@ Item {
     readonly property bool compactSummary: musicSummary
         || mode === "idle" && idleMode === "glances" && (glance.kind === "clock" || glance.kind === "none")
     readonly property bool minimalFace: compactLayout === "minimal"
-    readonly property real faceCenter: musicSummary ? width - compactRightWidth - 10 - (characterWidth - 8) / 2
+    readonly property real faceCenter: miniCollapsed ? width / 2 : musicSummary ? width - compactRightWidth - 10 - (characterWidth - 8) / 2
         : compactSummary ? width / 2 : width - 8 - characterWidth / 2 + 4
     readonly property real compactRightWidth: 12
         + (historyChip.visible ? historyChip.width + (weatherSummary.visible || showIndicators ? 6 : 0) : 0)
@@ -100,7 +100,7 @@ Item {
     signal notificationsLeft()
     property string extraTool: "clipboard"
     // The clipboard and notes tabs need typing; the rest of the time the island never takes the keyboard.
-    readonly property bool wantsKeyboard: open && (settingsOpen || (panelLoader.item !== null && (panelLoader.item.wantsKeyboard || openedByKeyboard)))
+    readonly property bool wantsKeyboard: open && (searchOpen || settingsOpen || (panelLoader.item !== null && (panelLoader.item.wantsKeyboard || openedByKeyboard)))
     property bool systemControls: true
     property real maxExpandedHeight: Infinity
     property real maxExpandedWidth: 860
@@ -108,15 +108,66 @@ Item {
     property string compactLayout: "centered"
     property bool open: false
     property bool settingsOpen: false
+    property var searchBackend: null
+    property string searchShortcut: ""
+    property bool searchOpen: false
+    property bool searchPreviousOpen: false
+    signal searchRequested()
+    signal searchSystemAction(string action)
+
+    function showSearch() {
+        searchPreviousOpen = open
+        searchOpen = true
+        open = true
+    }
+
+    function closeSearch() {
+        if (!searchOpen)
+            return
+        searchOpen = false
+        open = searchPreviousOpen
+        if (settingsOpen && settingsLoader.item)
+            settingsLoader.item.forceActiveFocus()
+        else if (open && panelLoader.item)
+            panelLoader.item.focusTab()
+    }
+
+    function openSearchTool(tool) {
+        settingsOpen = false
+        requestedTab = tool === "calendar" || tool === "hardware" || tool === "power" ? "home" : tool
+        open = true
+        if (panelLoader.item) {
+            panelLoader.item.tab = requestedTab
+            if (tool === "hardware" && !panelLoader.item.hardwareActive)
+                panelLoader.item.toggleHardware()
+            else if (tool === "power" && !panelLoader.item.powerActive)
+                panelLoader.item.togglePower()
+            else
+                panelLoader.item.focusTab()
+        }
+    }
+
+    readonly property int searchWidth: searchBackend?.options.size === 3 ? searchBackend.options.width
+                                       : [520, 680, 840][searchBackend?.options.size ?? 1]
+    readonly property int searchHeight: searchBackend?.options.size === 3 ? searchBackend.options.height
+                                        : [340, 470, 620][searchBackend?.options.size ?? 1]
     property var settingsPrefs: null
     property var settingsCalendar: null
     property var settingsAppConfig: null
-    property var settingsUpdater: null
     property var settingsBlur: null
+    property var settingsSmart: null
+    property var settingsUpdater: null
+    property string shortcutStatus: ""
+    property bool smartMini: false
+    property real smartMinimumHeight: 0
+    property real smartMinimumWidth: 0
 
-    function showSettings() {
+    property int settingsStartPage: 0
+
+    function showSettings(page = 0) {
         if (!settingsPrefs)
             return
+        settingsStartPage = page
         settingsOpen = true
         open = true
     }
@@ -151,7 +202,7 @@ Item {
     property int hoverSensitivity: 100
     property int motionIntensity: 100
     readonly property int morphDuration: character?.reducedMotion || motionIntensity === 0 ? 0
-        : (open ? expandDuration : shrinkDuration)
+        : searchOpen ? searchBackend.options.animation : (open ? expandDuration : shrinkDuration)
     readonly property var morphCurve: [0.20, Math.min(1, motionIntensity / 100), 0.30, 1, 1, 1]
     property int cornerRadius: 12
     property int earSize: 8
@@ -175,7 +226,7 @@ Item {
     readonly property bool compactWeather: mode === "idle" || mode === "compact"
     property bool keepWhileInteracting: true
     property int collapseDelay: -1
-    readonly property bool interactionHeld: settingsOpen || !!panelLoader.item?.systemInteracting
+    readonly property bool interactionHeld: searchOpen || settingsOpen || !!panelLoader.item?.systemInteracting
                                             || !!panelLoader.item?.hardwareInteracting
                                             || !!panelLoader.item?.pointerHeld
                                             || keepWhileInteracting && !!panelLoader.item?.typing
@@ -353,6 +404,7 @@ Item {
     }
     onOpenChanged: {
         if (!open) {
+            searchOpen = false
             settingsOpen = false
             openedByKeyboard = false
             openedByHover = false
@@ -412,7 +464,8 @@ Item {
         // 14 + 18: panelLoader's top and bottom margins.
         tour: { w: 420, h: 116, r: 26 },
         menu: { w: 290, h: 16 + menuRows.length * 36, r: 22 },
-        open: { w: Math.min(settingsOpen ? Math.max(580, expandedWidth) : expandedWidth, maxExpandedWidth),
+        open: searchOpen ? { w: Math.min(searchWidth, maxExpandedWidth), h: Math.min(searchHeight, maxExpandedHeight), r: 30 }
+                         : { w: Math.min(settingsOpen ? Math.max(580, expandedWidth) : expandedWidth, maxExpandedWidth),
             h: Math.min(maxExpandedHeight, settingsOpen ? Math.max(420, expandedHeight)
                 : customExpandedHeight ? expandedHeight
                 : panelLoader.item && panelLoader.item.fitHeight > 0 ? panelLoader.item.fitHeight + 32 : 420), r: 30 }
@@ -433,10 +486,11 @@ Item {
     // Where the island sits in its parent; the window's input region must track position too, not just size.
     readonly property rect inputRect: Qt.rect(x, y, width, height)
 
-    width: Math.min(size.w, maxCompactWidth)
-    height: size.h
+    readonly property bool miniCollapsed: smartMini && (mode === "idle" || mode === "compact" || mode === "peek")
+    width: Math.min(miniCollapsed ? 88 : Math.max(size.w, smartMinimumWidth), maxCompactWidth)
+    height: tucked ? 0 : miniCollapsed ? Math.min(30, size.h) : Math.max(size.h, smartMinimumHeight)
     // Tucked behind a full-screen app the pill is a zero-height sliver; its contents mustn't spill out.
-    clip: tucked
+    clip: tucked || miniCollapsed
 
     // Keep both axes in step so hit targets are settled when the morph finishes.
     Behavior on width {
@@ -682,7 +736,7 @@ Item {
         }
     }
 
-    readonly property bool musicShown: activity === "music" && player !== null && (mode === "compact" || mode === "peek")
+    readonly property bool musicShown: !miniCollapsed && activity === "music" && player !== null && (mode === "compact" || mode === "peek")
     property real verticalAccum: 0
     MouseArea {
         id: pillArea
@@ -761,7 +815,7 @@ Item {
 
     Slide {
         id: idleSlide
-        shown: island.mode === "idle" && island.idleMode !== "nothing"
+        shown: !island.miniCollapsed && island.mode === "idle" && island.idleMode !== "nothing"
 
         Row {
             objectName: "glanceRow"
@@ -857,8 +911,8 @@ Item {
     }
 
     readonly property bool showMusic: activity === "music" && (mode === "compact" || mode === "peek")
-    readonly property bool showTimer: activity === "timer" && (mode === "compact" || mode === "peek")
-    readonly property bool showJobs: activity === "jobs" && (mode === "compact" || mode === "peek")
+    readonly property bool showTimer: !miniCollapsed && activity === "timer" && (mode === "compact" || mode === "peek")
+    readonly property bool showJobs: !miniCollapsed && activity === "jobs" && (mode === "compact" || mode === "peek")
     readonly property color jobInk: Qt.lighter(palette.accent, 1.45)
     readonly property color jobTile: Qt.rgba(palette.accent.r, palette.accent.g, palette.accent.b, 0.22)
     // Pomodoro phases colour the countdown: tomato while focusing, green on a break.
@@ -1587,7 +1641,7 @@ Item {
     property bool musicWasShown: false
     onMusicShownChanged: if (musicShown) musicWasShown = true
     function flyCoverIn() {
-        if (settingsOpen || !animateOpen || !musicWasShown || !panelLoader.item || !island.parent)
+        if (searchOpen || settingsOpen || !animateOpen || !musicWasShown || !panelLoader.item || !island.parent)
             return
         const target = panelLoader.item.coverTarget()
         if (target)
@@ -1596,9 +1650,9 @@ Item {
 
     Loader {
         id: panelLoader
-        active: island.open
+        active: island.open && (!island.searchOpen || island.searchPreviousOpen)
         visible: opacity > 0
-        enabled: !island.settingsOpen
+        enabled: !island.settingsOpen && !island.searchOpen
         opacity: enabled ? 1 : 0
         Behavior on opacity {
             enabled: !island.character?.reducedMotion
@@ -1669,6 +1723,8 @@ Item {
             showTime: island.panelTime
             showDate: island.panelDate
             sound: island.sound
+            searchEnabled: !!island.searchBackend?.options.enabled
+            onSearchRequested: island.searchRequested()
             onSettingsRequested: island.showSettings()
         }
     }
@@ -1677,7 +1733,7 @@ Item {
         id: settingsLoader
         objectName: "integratedSettings"
         active: island.open && (island.settingsOpen || opacity > 0) && island.settingsPrefs !== null
-        enabled: island.settingsOpen
+        enabled: island.settingsOpen && !island.searchOpen
         anchors.fill: panelLoader
         clip: true
         focus: enabled
@@ -1691,8 +1747,13 @@ Item {
             prefs: island.settingsPrefs
             calendar: island.settingsCalendar
             appConfig: island.settingsAppConfig
-            updater: island.settingsUpdater
             blur: island.settingsBlur
+            page: island.settingsStartPage
+            smart: island.settingsSmart
+            updater: island.settingsUpdater
+            shortcutStatus: island.shortcutStatus
+            searchBackend: island.searchBackend
+            searchShortcut: island.searchShortcut
             weatherKind: island.weatherKind
             weatherTemperature: island.weather?.temperature ?? NaN
             audioBands: island.audioBands
@@ -1706,4 +1767,19 @@ Item {
         }
     }
 
+    Loader {
+        id: searchLoader
+        objectName: "integratedSearch"
+        anchors.fill: panelLoader
+        active: island.searchOpen
+        focus: active
+        clip: true
+        sourceComponent: SearchPanel {
+            backend: island.searchBackend
+            reducedMotion: !!island.character?.reducedMotion
+            onCloseRequested: island.closeSearch()
+            onCopied: text => island.copyRequested(text)
+            onSystemAction: action => island.searchSystemAction(action)
+        }
+    }
 }

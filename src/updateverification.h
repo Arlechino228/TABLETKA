@@ -2,6 +2,8 @@
 
 #include <QByteArray>
 #include <QStringList>
+#include <QUrl>
+#include <QJsonArray>
 
 namespace Update {
 struct Version {
@@ -20,6 +22,10 @@ struct Package {
 
 bool verifySignature(const QByteArray &manifest, const QByteArray &signature, const QByteArray &key);
 Package package(const QByteArray &manifest, const QString &version, const QString &name);
+QUrl assetUrl(const QString &tag, const QString &name);
+bool eligible(const Version &candidate, const Version &current, int channel);
+QString selectRelease(const QJsonArray &releases, const Version &current, int channel, const QString &asset);
+Package windowsPackage(const QByteArray &manifest, const QString &version, const QString &mode);
 bool verifyFile(const QString &path, const Package &expected);
 QString packageName(const QString &mode);
 QString installMode(const QString &directory);

@@ -1,8 +1,14 @@
 #include "audio.h"
 #include "desktopservices.h"
+#include "instancebroker.h"
+#include "searchbackend.h"
+#include "appconfig.h"
 #include "systemservices.h"
 #include "updateproduct.h"
 #include "updateverification.h"
+#include "windowsupdatetarget.h"
+#include <QQmlContext>
+#include <QProcess>
 
 #include <KIconTheme>
 #include <QAbstractNativeEventFilter>
@@ -16,8 +22,10 @@
 #include <QScreen>
 #include <QSystemTrayIcon>
 #include <QTimer>
+#include <QVariant>
 #include <windows.h>
 #include <roapi.h>
+#include <wtsapi32.h>
 
 namespace {
 class Apartment
@@ -47,12 +55,22 @@ public:
     PowerEvents(SystemStatus *system, PowerActions *power) : m_system(system), m_power(power) {}
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *) override
     {
-        if (type == "windows_generic_MSG" && static_cast<MSG *>(message)->message == WM_POWERBROADCAST) {
+        const auto *event = static_cast<MSG *>(message);
+        if (type == "windows_generic_MSG" && event->message == WM_POWERBROADCAST) {
             m_system->refreshBattery();
             m_power->refreshProfiles();
         }
+        if (type == "windows_generic_MSG" && event->message == WM_WTSSESSION_CHANGE && window) {
+            if (event->wParam == WTS_SESSION_LOCK || event->wParam == WTS_SESSION_UNLOCK)
+                window->setProperty("sessionLocked", event->wParam == WTS_SESSION_LOCK);
+        }
+        if (type == "windows_dispatcher_MSG" && event->message == WM_HOTKEY && event->wParam == 1 && window) {
+            QMetaObject::invokeMethod(window, "desktopCommand", Q_ARG(QVariant, QStringLiteral("search")));
+            return true;
+        }
         return false;
     }
+    QQuickWindow *window = nullptr;
 
 private:
     SystemStatus *m_system;
@@ -74,7 +92,29 @@ int main(int argc, char *argv[])
     app.setApplicationVersion(QStringLiteral(TABLETKA_VERSION));
     app.setWindowIcon(QIcon(QStringLiteral(":/tabletka.ico")));
 
+    const bool smoke = app.arguments().contains(QStringLiteral("--smoke-test"));
+    QString requested = QStringLiteral("launch");
+    const QStringList commands{"search", "settings", "smart", "toggle", "restart", "quit"};
+    for (const auto &command : commands) {
+        if (app.arguments().contains(QStringLiteral("--") + command))
+            requested = command;
+    }
+    auto broker = std::make_unique<InstanceBroker>();
+    if (!smoke) {
+        const auto result = broker->start(requested);
+        if (result != InstanceBroker::Primary)
+            return result == InstanceBroker::Forwarded ? 0 : 1;
+    }
+    bool restart = false;
+    SearchBackend search(AppConfig::defaultPath());
+    AppUpdater updater(nullptr, QByteArray::fromHex(QByteArrayLiteral(TABLETKA_UPDATE_KEY)), windowsUpdateTarget());
+    QObject::connect(&updater, &AppUpdater::restartRequested, &app, [&] {
+        restart = true;
+        app.quit();
+    });
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("tabletkaUpdater"), &updater);
+    engine.rootContext()->setContextProperty(QStringLiteral("tabletkaSearch"), &search);
     engine.loadFromModule("Island", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
@@ -88,7 +128,7 @@ int main(int argc, char *argv[])
     if (!system || !power)
         return 1;
     window->setTitle(app.applicationDisplayName());
-    if (app.arguments().contains(QStringLiteral("--smoke-test"))) {
+    if (smoke) {
         QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&app] {
             QTimer::singleShot(1000, &app, &QCoreApplication::quit);
         }, Qt::SingleShotConnection);
@@ -99,7 +139,11 @@ int main(int argc, char *argv[])
     window->installEventFilter(&windowEvents);
     system->setAudio(engine.singletonInstance<WindowsAudio *>("Island", "WindowsAudio"));
     PowerEvents powerEvents(system, power);
+    powerEvents.window = window;
     app.installNativeEventFilter(&powerEvents);
+    const bool hotkey = !smoke && RegisterHotKey(nullptr, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE);
+    window->setProperty("nativeShortcutStatus", hotkey ? QObject::tr("Ctrl+Alt+Space")
+                                                       : QObject::tr("Search shortcut unavailable"));
     system->refreshBattery();
     power->refreshProfiles();
 
@@ -112,7 +156,8 @@ int main(int argc, char *argv[])
             window->setScreen(screen);
         const QRect area = screen->availableGeometry();
         const int x = area.x() + (area.width() - window->width()) / 2;
-        window->setPosition(x, area.y());
+        window->setPosition(x, screen->geometry().y());
+        window->setProperty("nativeWorkArea", area);
     };
     const auto schedulePlacement = [&] { QTimer::singleShot(0, window, place); };
     const auto watchScreen = [&](QScreen *screen) {
@@ -128,6 +173,7 @@ int main(int argc, char *argv[])
     QObject::connect(window, &QWindow::widthChanged, window, schedulePlacement);
     QObject::connect(window, &QWindow::screenChanged, window, [window] {
         QMetaObject::invokeMethod(window, "updateInputRegion", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(window, "updateReservation", Qt::QueuedConnection);
     });
     place();
     const auto hwnd = reinterpret_cast<HWND>(window->winId());
@@ -136,25 +182,41 @@ int main(int argc, char *argv[])
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, flags | WS_EX_NOACTIVATE | (trayAvailable ? WS_EX_TOOLWINDOW : 0));
     const auto acNotifications = RegisterPowerSettingNotification(hwnd, &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
     const auto batteryNotifications = RegisterPowerSettingNotification(hwnd, &GUID_BATTERY_PERCENTAGE_REMAINING, DEVICE_NOTIFY_WINDOW_HANDLE);
+    const bool sessionNotifications = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
     QMetaObject::invokeMethod(window, "updateInputRegion", Qt::DirectConnection);
     QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&app] {
         QTimer::singleShot(1000, &app, Update::acknowledgeStartup);
     }, Qt::SingleShotConnection);
-    window->show();
+    window->setProperty("startupProbe", smoke);
+    window->setProperty("configured", true);
+    const auto dispatch = [&](const QString &command) {
+        if (command == QStringLiteral("quit"))
+            app.quit();
+        else if (command == QStringLiteral("restart"))
+            updater.restart();
+        else
+            QMetaObject::invokeMethod(window, "desktopCommand", Q_ARG(QVariant, command));
+    };
+    QObject::connect(broker.get(), &InstanceBroker::commandReceived, &app, dispatch);
+    if (requested != QStringLiteral("launch"))
+        QTimer::singleShot(0, &app, [&, requested] { dispatch(requested); });
 
     QSystemTrayIcon tray(app.windowIcon());
     QMenu menu;
     if (trayAvailable) {
         app.setQuitOnLastWindowClosed(false);
         tray.setToolTip(QStringLiteral("TABLETKA"));
-        const auto toggle = [window] {
-            const bool show = !window->isVisible();
-            window->setVisible(show);
-            if (show)
-                QMetaObject::invokeMethod(window, "updateInputRegion", Qt::QueuedConnection);
+        const auto toggle = [window, dispatch] {
+            if (window->isVisible())
+                window->setProperty("trayShown", false);
+            else
+                dispatch(QStringLiteral("launch"));
         };
         auto *visibility = menu.addAction(QObject::tr("Hide TABLETKA"), window, toggle);
         auto *monitors = menu.addMenu(QObject::tr("Monitor"));
+        menu.addAction(QObject::tr("Search"), window, [dispatch] { dispatch(QStringLiteral("search")); });
+        menu.addAction(QObject::tr("Settings"), window, [dispatch] { dispatch(QStringLiteral("settings")); });
+        menu.addAction(QObject::tr("Restart"), window, [dispatch] { dispatch(QStringLiteral("restart")); });
         menu.addSeparator();
         menu.addAction(QObject::tr("Quit"), &app, &QApplication::quit);
         QObject::connect(&menu, &QMenu::aboutToShow, window, [&] {
@@ -190,6 +252,13 @@ int main(int argc, char *argv[])
         UnregisterPowerSettingNotification(acNotifications);
     if (batteryNotifications)
         UnregisterPowerSettingNotification(batteryNotifications);
+    if (sessionNotifications)
+        WTSUnRegisterSessionNotification(hwnd);
     app.removeNativeEventFilter(&powerEvents);
+    if (hotkey)
+        UnregisterHotKey(nullptr, 1);
+    broker.reset();
+    if (restart && !QProcess::startDetached(app.applicationFilePath(), {}, app.applicationDirPath()))
+        return 1;
     return result;
 }

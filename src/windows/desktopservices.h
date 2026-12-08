@@ -21,7 +21,10 @@ class InputRegion : public QObject
     QML_SINGLETON
 public:
     using QObject::QObject;
+    ~InputRegion() override;
     Q_INVOKABLE void setShape(QWindow *window, const QRectF &rect, qreal bottomRadius, qreal topRadius, qreal ear);
+    Q_INVOKABLE void setPassthrough(QWindow *window, bool enabled);
+    Q_INVOKABLE bool reserve(QWindow *window, int height);
     Q_INVOKABLE void setKeyboard(QWindow *window, bool enabled, bool exclusive = false);
     Q_INVOKABLE void setLayer(QWindow *, bool) {}
     Q_INVOKABLE void setBlur(QWindow *, const QRectF &, qreal, bool) {}
@@ -29,6 +32,7 @@ public:
 private:
     QRegion m_region;
     WId m_window = 0;
+    WId m_appBar = 0;
 };
 
 class BlurSettings : public QObject
@@ -120,11 +124,14 @@ class FullScreenWatcher : public QObject
     Q_PROPERTY(bool trackCursor READ trackCursor WRITE setTrackCursor NOTIFY trackCursorChanged)
     Q_PROPERTY(bool cursorAvailable READ cursorAvailable NOTIFY cursorChanged)
     Q_PROPERTY(QPoint cursor READ cursor NOTIFY cursorChanged)
+    Q_PROPERTY(QVariantMap foreground READ foreground NOTIFY switched)
 public:
     explicit FullScreenWatcher(QObject *parent = nullptr);
+    ~FullScreenWatcher() override;
     bool trackCursor() const { return m_trackCursor; }
     void setTrackCursor(bool on);
-    bool active() const { return false; }
+    bool active() const;
+    QVariantMap foreground() const { return m_foreground; }
     bool cursorAvailable() const { return m_trackCursor; }
     QPoint cursor() const { return m_cursor; }
 Q_SIGNALS:
@@ -135,11 +142,14 @@ Q_SIGNALS:
     void cursorChanged();
     void switched();
 private:
+    Q_SLOT void refreshForeground();
     bool m_enabled = false;
     bool m_trackCursor = false;
     QString m_screenName;
     QTimer m_cursorTimer;
     QPoint m_cursor;
+    QVariantMap m_foreground;
+    QList<quintptr> m_hooks;
 };
 
 class PanelShortcut : public QObject

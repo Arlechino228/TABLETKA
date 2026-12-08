@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 #include <QRegularExpression>
 #include <QSettings>
 #include <memory>
@@ -51,6 +52,8 @@ Version Version::parse(QString text)
 
 int Version::compare(const Version &other) const
 {
+    if (!valid() || !other.valid())
+        return int(valid()) - int(other.valid());
     for (int i = 0; i < 3; ++i) {
         if (const int result = compareNumber(core.at(i), other.core.at(i)); result != 0)
             return result;
@@ -114,6 +117,45 @@ bool verifyFile(const QString &path, const Package &expected)
         && hash.addData(&file) && hash.result() == expected.digest;
 }
 
+QString packageName()
+{
+    return QStringLiteral("TABLETKA-Linux-x86_64.tar.gz");
+}
+
+QUrl assetUrl(const QString &tag, const QString &name)
+{
+    return QUrl(QStringLiteral("https://github.com/Arlechino228/TABLETKA/releases/download/%1/%2")
+                    .arg(QString::fromLatin1(QUrl::toPercentEncoding(tag)), name));
+}
+
+bool eligible(const Version &candidate, const Version &current, int channel)
+{
+    return candidate.valid() && current.valid() && candidate.channel() <= channel
+        && candidate.compare(current) > 0;
+}
+
+QString selectRelease(const QJsonArray &releases, const Version &current, int channel, const QString &asset)
+{
+    auto best = current;
+    QString selected;
+    for (const auto &item : releases) {
+        const auto release = item.toObject();
+        const auto tag = release.value("tag_name").toString();
+        const auto candidate = Version::parse(tag);
+        if (!eligible(candidate, best, channel) || release.value("draft").toBool()
+            || (candidate.channel() == 0 && release.value("prerelease").toBool()))
+            continue;
+        QSet<QString> names;
+        for (const auto &file : release.value("assets").toArray())
+            names.insert(file.toObject().value("name").toString());
+        if (!names.contains(asset) || !names.contains("TABLETKA-update.json") || !names.contains("TABLETKA-update.sig"))
+            continue;
+        best = candidate;
+        selected = tag;
+    }
+    return selected;
+}
+
 QString packageName(const QString &mode)
 {
 #ifdef Q_PROCESSOR_X86_64
@@ -128,6 +170,25 @@ QString packageName(const QString &mode)
     Q_UNUSED(mode)
     return {};
 #endif
+}
+
+Package windowsPackage(const QByteArray &manifest, const QString &version, const QString &mode)
+{
+    if (mode != QStringLiteral("inno") && mode != QStringLiteral("portable"))
+        return {};
+    const auto name = packageName(mode);
+    const auto root = QJsonDocument::fromJson(manifest).object();
+    const auto entry = root.value("packages").toObject().value(name).toObject();
+    // Older Windows schema 1 releases contain only the asset size and digest.
+    if (!root.contains("channel") && entry.size() == 2)
+        return package(manifest, version, name);
+    const auto candidate = Version::parse(version);
+    const QStringList channels{"stable", "beta", "development"};
+    if (!candidate.valid() || root.value("channel").toString() != channels.at(candidate.channel())
+        || entry.value("platform").toString() != "windows" || entry.value("architecture").toString() != "x86_64"
+        || entry.value("type").toString() != mode)
+        return {};
+    return package(manifest, version, name);
 }
 
 QString installMode(const QString &directory)

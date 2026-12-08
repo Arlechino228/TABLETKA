@@ -2,11 +2,75 @@
 
 #include <QApplication>
 #include <QCursor>
+#include <QHash>
 #include <QPainterPath>
+#include <QScreen>
 #include <QSystemTrayIcon>
 #include <QTransform>
 #include <windows.h>
+#include <dwmapi.h>
+#include <shellapi.h>
 #include <algorithm>
+
+namespace {
+QHash<HWINEVENTHOOK, FullScreenWatcher *> watchers;
+
+void CALLBACK windowChanged(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD)
+{
+    if (event != EVENT_SYSTEM_FOREGROUND && (window != GetForegroundWindow() || object != OBJID_WINDOW || child))
+        return;
+    if (auto *watcher = watchers.value(hook))
+        QMetaObject::invokeMethod(watcher, "refreshForeground", Qt::QueuedConnection);
+}
+}
+
+InputRegion::~InputRegion()
+{
+    reserve(nullptr, 0);
+}
+
+void InputRegion::setPassthrough(QWindow *window, bool enabled)
+{
+    const auto hwnd = reinterpret_cast<HWND>(window->winId());
+    const auto old = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    const auto flags = enabled ? old | WS_EX_TRANSPARENT : old & ~WS_EX_TRANSPARENT;
+    if (old != flags)
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, flags);
+}
+
+bool InputRegion::reserve(QWindow *window, int height)
+{
+    APPBARDATA data{};
+    data.cbSize = sizeof(data);
+    const WId id = window && height > 0 ? window->winId() : 0;
+    if (m_appBar && id != m_appBar) {
+        data.hWnd = reinterpret_cast<HWND>(m_appBar);
+        SHAppBarMessage(ABM_REMOVE, &data);
+        m_appBar = 0;
+    }
+    if (!id)
+        return true;
+    data.hWnd = reinterpret_cast<HWND>(id);
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!GetMonitorInfoW(MonitorFromWindow(data.hWnd, MONITOR_DEFAULTTONEAREST), &monitor))
+        return false;
+    if (!m_appBar) {
+        data.uCallbackMessage = WM_APP + 12;
+        if (!SHAppBarMessage(ABM_NEW, &data))
+            return false;
+        m_appBar = id;
+    }
+    data.uEdge = ABE_TOP;
+    data.rc = monitor.rcMonitor;
+    SHAppBarMessage(ABM_QUERYPOS, &data);
+    data.rc.bottom = data.rc.top + qRound(height * window->devicePixelRatio());
+    if (SHAppBarMessage(ABM_SETPOS, &data)) {
+        window->setProperty("reservedTop", (data.rc.top - monitor.rcMonitor.top) / window->devicePixelRatio());
+        return true;
+    }
+    reserve(nullptr, 0);
+    return false;
+}
 
 void InputRegion::setShape(QWindow *window, const QRectF &rect, qreal bottomRadius, qreal topRadius, qreal ear)
 {
@@ -99,6 +163,16 @@ void Notifier::timerDone(const QString &title, const QString &body)
 
 FullScreenWatcher::FullScreenWatcher(QObject *parent) : QObject(parent)
 {
+    connect(this, &FullScreenWatcher::screenNameChanged, this, &FullScreenWatcher::activeChanged);
+    for (const DWORD event : {EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_LOCATIONCHANGE,
+                              EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND}) {
+        if (const auto hook = SetWinEventHook(event, event, nullptr, windowChanged, 0, 0,
+                                             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)) {
+            watchers.insert(hook, this);
+            m_hooks.append(reinterpret_cast<quintptr>(hook));
+        }
+    }
+    QTimer::singleShot(0, this, &FullScreenWatcher::refreshForeground);
     m_cursorTimer.setInterval(33);
     connect(&m_cursorTimer, &QTimer::timeout, this, [this] {
         const auto cursor = QCursor::pos();
@@ -107,6 +181,76 @@ FullScreenWatcher::FullScreenWatcher(QObject *parent) : QObject(parent)
             Q_EMIT cursorChanged();
         }
     });
+}
+
+FullScreenWatcher::~FullScreenWatcher()
+{
+    for (const auto id : m_hooks) {
+        const auto hook = reinterpret_cast<HWINEVENTHOOK>(id);
+        watchers.remove(hook);
+        UnhookWinEvent(hook);
+    }
+}
+
+bool FullScreenWatcher::active() const
+{
+    return m_foreground.value("fullscreen").toBool()
+        && m_foreground.value("output").toString() == m_screenName;
+}
+
+void FullScreenWatcher::refreshForeground()
+{
+    QVariantMap next{{"ready", !m_hooks.isEmpty()}};
+    const auto foreground = GetForegroundWindow();
+    DWORD pid = 0;
+    GetWindowThreadProcessId(foreground, &pid);
+    if (pid == GetCurrentProcessId())
+        return;
+    MONITORINFOEXW monitor{};
+    monitor.cbSize = sizeof(monitor);
+    RECT frame{};
+    if (foreground && !IsIconic(foreground) && foreground != GetShellWindow()
+        && GetMonitorInfoW(MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST), &monitor)
+        && (SUCCEEDED(DwmGetWindowAttribute(foreground, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame)))
+            || GetWindowRect(foreground, &frame))) {
+        const auto deviceName = QString::fromWCharArray(monitor.szDevice);
+        const QPoint nativeOrigin(monitor.rcMonitor.left, monitor.rcMonitor.top);
+        const auto screens = QGuiApplication::screens();
+        // Qt may report the EDID name while Win32 reports the display device name.
+        // On Windows Qt scales the screen size while retaining its native origin.
+        const auto found = std::find_if(screens.cbegin(), screens.cend(), [&](QScreen *screen) {
+            return screen->name() == deviceName || screen->geometry().topLeft() == nativeOrigin;
+        });
+        if (found != screens.cend()) {
+            auto *screen = *found;
+            const auto scale = screen->devicePixelRatio();
+            const auto origin = screen->geometry().topLeft();
+            const auto logical = [&](const RECT &rect) {
+                return QRectF(origin.x() + (rect.left - monitor.rcMonitor.left) / scale,
+                              origin.y() + (rect.top - monitor.rcMonitor.top) / scale,
+                              (rect.right - rect.left) / scale, (rect.bottom - rect.top) / scale);
+            };
+            const auto geometry = logical(frame);
+            const bool fullscreen = !IsZoomed(foreground) && geometry.contains(QRectF(screen->geometry()).adjusted(2, 2, -2, -2));
+            next.insert("output", screen->name());
+            next.insert("geometry", geometry);
+            next.insert("work", logical(monitor.rcWork));
+            next.insert("fullscreen", fullscreen);
+            next.insert("maximized", bool(IsZoomed(foreground)));
+        }
+        if (const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+            wchar_t path[32768];
+            DWORD length = std::size(path);
+            if (QueryFullProcessImageNameW(process, 0, path, &length))
+                next.insert("app", QString::fromWCharArray(path, length).section(u'\\', -1));
+            CloseHandle(process);
+        }
+    }
+    if (next != m_foreground) {
+        m_foreground = next;
+        Q_EMIT switched();
+        Q_EMIT activeChanged();
+    }
 }
 
 void FullScreenWatcher::setTrackCursor(bool on)

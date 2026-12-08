@@ -2,11 +2,15 @@
 #include "updateproduct.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLockFile>
 #include <QProcess>
 #include <QRegularExpression>
@@ -160,11 +164,31 @@ bool extract(const QString &path, const QDir &target)
     return status == ARCHIVE_EOF && files > 0;
 }
 
-void saveResult(const QString &file, const QByteArray &message)
+void saveResult(const QString &file, const QByteArray &message, const QString &version)
 {
     QSaveFile result(file);
     if (result.open(QIODevice::WriteOnly) && result.write(message) == message.size())
         result.commit();
+#ifdef Q_OS_WIN
+    const QFileInfo target(file);
+    if (target.fileName() != QStringLiteral("update-result.txt"))
+        return;
+    const auto path = QDir(target.absolutePath()).filePath(QStringLiteral("history.json"));
+    QLockFile lock(path + QStringLiteral(".lock"));
+    if (!lock.tryLock(1000))
+        return;
+    auto history = QJsonDocument::fromJson(readFile(path, 65536)).array();
+    while (history.size() >= 30)
+        history.removeFirst();
+    history.append(QJsonObject{{"date", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+                               {"version", version}, {"status", QString::fromLatin1(message)}});
+    const auto bytes = QJsonDocument(history).toJson(QJsonDocument::Compact);
+    QSaveFile journal(path);
+    if (journal.open(QIODevice::WriteOnly) && journal.write(bytes) == bytes.size())
+        journal.commit();
+#else
+    Q_UNUSED(version)
+#endif
 }
 }
 
@@ -184,12 +208,12 @@ int main(int argc, char **argv)
     const QDir root(program.absolutePath());
     const auto restart = [&] { QProcess::startDetached(executable, {}, root.path()); };
     const auto fail = [&] {
-        saveResult(result, "failed");
+        saveResult(result, "failed", version);
         restart();
         return 1;
     };
     if (oldPid <= 0 || !waitForExit(oldPid, 30000)) {
-        saveResult(result, "failed");
+        saveResult(result, "failed", version);
         return 1;
     }
     const auto candidate = Update::Version::parse(version);
@@ -205,7 +229,12 @@ int main(int argc, char **argv)
     const auto name = Update::packageName(mode);
     const auto path = stage.filePath(name);
     if (!Update::verifySignature(manifest, signature, QByteArray::fromHex(QByteArrayLiteral(TABLETKA_UPDATE_KEY)))
-        || !Update::verifyFile(path, Update::package(manifest, version, name)))
+        || !Update::verifyFile(path,
+#ifdef Q_OS_WIN
+                               Update::windowsPackage(manifest, version, mode)))
+#else
+                               Update::package(manifest, version, name)))
+#endif
         return fail();
 
     QTemporaryDir transaction(root.absolutePath() + QStringLiteral(".update-XXXXXX"));
@@ -259,7 +288,7 @@ int main(int argc, char **argv)
             timer.start();
             while (running(pid) && timer.elapsed() < 20000) {
                 if (readFile(marker, 128) == version.toUtf8()) {
-                    saveResult(result, "installed");
+                    saveResult(result, "installed", version);
                     return 0;
                 }
                 QThread::msleep(100);
@@ -295,7 +324,7 @@ int main(int argc, char **argv)
         }
     }
 #endif
-    saveResult(result, "rolled-back");
+    saveResult(result, "rolled-back", version);
     restart();
     return 1;
 }

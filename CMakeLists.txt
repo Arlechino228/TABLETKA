@@ -4,7 +4,8 @@ project(dynamic-island LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(TABLETKA_VERSION "1.1.0-dev.2" CACHE STRING "TABLETKA Semantic Version")
-set(TABLETKA_UPDATE_PUBLIC_KEY "" CACHE STRING "Raw Ed25519 public key as 64 hex digits")
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/data/update-public-key.hex" tabletka_release_key LIMIT_COUNT 1)
+set(TABLETKA_UPDATE_PUBLIC_KEY "${tabletka_release_key}" CACHE STRING "Raw Ed25519 public key as 64 hex digits")
 if(TABLETKA_UPDATE_PUBLIC_KEY)
     string(LENGTH "${TABLETKA_UPDATE_PUBLIC_KEY}" tabletka_key_length)
     if(NOT tabletka_key_length EQUAL 64 OR NOT TABLETKA_UPDATE_PUBLIC_KEY MATCHES "^[0-9a-fA-F]+$")
@@ -27,13 +28,26 @@ find_package(OpenSSL 1.1.1 REQUIRED COMPONENTS Crypto)
 find_package(LibArchive REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
 
-add_library(tabletka_update_verification STATIC src/updateverification.cpp src/updateverification.h)
-target_include_directories(tabletka_update_verification PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}")
-target_link_libraries(tabletka_update_verification PUBLIC Qt6::Core PRIVATE OpenSSL::Crypto)
-set_target_properties(tabletka_update_verification PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(tabletka_update_core STATIC src/updateverification.cpp src/updateverification.h)
+target_include_directories(tabletka_update_core PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(tabletka_update_core PUBLIC Qt6::Core PRIVATE OpenSSL::Crypto)
+set_target_properties(tabletka_update_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(WIN32)
+    add_library(tabletka_update_client STATIC src/update/appupdater.cpp src/update/appupdater.h)
+    target_include_directories(tabletka_update_client PUBLIC src/update)
+    target_link_libraries(tabletka_update_client PUBLIC tabletka_update_core Qt6::Network)
+    if(MSVC)
+        target_compile_options(tabletka_update_client PRIVATE /utf-8)
+    endif()
+    set(tabletka_updater_sources src/windows/windowsupdatetarget.cpp src/windows/windowsupdatetarget.h)
+    set(tabletka_updater_library tabletka_update_client)
+else()
+    set(tabletka_updater_sources src/appupdater.h src/appupdater.cpp)
+endif()
 
 qt_add_executable(tabletka-update-helper src/updatehelper.cpp)
-target_link_libraries(tabletka-update-helper PRIVATE tabletka_update_verification LibArchive::LibArchive)
+target_link_libraries(tabletka-update-helper PRIVATE tabletka_update_core LibArchive::LibArchive)
 if(WIN32)
     set_target_properties(tabletka-update-helper PROPERTIES WIN32_EXECUTABLE ON)
     target_compile_definitions(tabletka-update-helper PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -114,6 +128,9 @@ elseif(WIN32)
     set_source_files_properties(${tabletka_sound_source} PROPERTIES QT_RESOURCE_ALIAS qml/SoundSource.qml)
     set(tabletka_platform_sources
         src/windows/appconfig.cpp
+        src/searchbackend.cpp src/searchbackend.h
+        src/windows/searchplatform.cpp src/windows/searchplatform.h
+        src/windows/instancebroker.cpp src/windows/instancebroker.h
         src/windows/desktopservices.h src/windows/desktopservices.cpp
         src/windows/power.cpp
         src/windows/mediaservices.h src/windows/mediaservices.cpp
@@ -121,7 +138,7 @@ elseif(WIN32)
         src/audiospectrum.h src/windows/audiospectrum.cpp
         src/windows/systemservices.h
     )
-    set(tabletka_platform_libraries KF6::Kirigami KF6::IconThemes PowrProf User32 Gdi32 Ole32 Uuid WindowsApp)
+    set(tabletka_platform_libraries KF6::Kirigami KF6::IconThemes PowrProf User32 Gdi32 Dwmapi Shell32 Ole32 Uuid WindowsApp Wtsapi32)
     # The source tree also contains Plasma-only QML files for the Linux build.
     set(tabletka_qml_options NO_IMPORT_SCAN)
 else()
@@ -151,7 +168,7 @@ qt_add_qml_module(dynamic-island
     ${tabletka_qml_options}
     RESOURCES qml/fan.svg qml/charging.svg qml/raindrop.svg qml/snowflake.svg
     SOURCES
-        src/appupdater.h src/appupdater.cpp
+        ${tabletka_updater_sources}
         src/notesstore.h src/notesstore.cpp
         src/covercolor.h src/covercolor.cpp
         src/notificationlog.h src/notificationlog.cpp
@@ -161,12 +178,12 @@ qt_add_qml_module(dynamic-island
         src/clipboardhistory.h src/clipboardhistory.cpp src/clipboardplatform.h
         ${tabletka_clipboard_backend}
         ${tabletka_platform_sources}
-    QML_FILES qml/PillButton.qml qml/PillSlider.qml qml/SegmentedPills.qml qml/SystemPanel.qml qml/WifiPanel.qml qml/IslandCharacter.qml qml/characters.js qml/CharacterWeather.qml qml/AudioSpectrumEdge.qml qml/PillWeather.qml qml/WeatherPage.qml qml/HardwareSlider.qml qml/FanCurveGraph.qml qml/HardwarePanel.qml qml/PowerPanel.qml qml/Main.qml qml/logic.js qml/PlayerSource.qml ${tabletka_media_players} qml/Bars.qml qml/Island.qml qml/ControlButton.qml qml/CoverArt.qml qml/MusicPlayer.qml qml/HomePanel.qml qml/TimerModel.qml qml/TimerCard.qml qml/QuickButtons.qml qml/weather.js qml/WeatherSource.qml qml/WeatherCard.qml qml/MonthCalendar.qml qml/UpNext.qml qml/MusicCard.qml qml/Prefs.qml qml/Tape.qml qml/TimerTab.qml qml/Pill.qml qml/PixelCat.qml qml/CharacterEyes.qml qml/IdleArt.qml qml/VolumeSlider.qml qml/Mixer.qml ${tabletka_sound_source} qml/SettingsWindow.qml qml/ClipboardTab.qml qml/NotesTab.qml qml/AlertView.qml qml/ShelfTab.qml qml/ColorTab.qml qml/JobsModel.qml qml/NotificationHistory.qml qml/NotificationsTab.qml qml/LyricsSource.qml qml/LyricsView.qml qml/UpdatesTab.qml qml/Slide.qml qml/TourCard.qml qml/PillMenu.qml qml/PeekSeekBar.qml qml/LivePosition.qml qml/CoverFlyer.qml qml/BluetoothDevices.qml
+    QML_FILES qml/SmartBehavior.qml qml/SmartBehaviorSettings.qml qml/smartbehavior.js qml/SearchPanel.qml qml/SearchSettings.qml qml/UpdateCenter.qml qml/PillButton.qml qml/PillSlider.qml qml/SegmentedPills.qml qml/SystemPanel.qml qml/WifiPanel.qml qml/IslandCharacter.qml qml/characters.js qml/CharacterWeather.qml qml/AudioSpectrumEdge.qml qml/PillWeather.qml qml/WeatherPage.qml qml/HardwareSlider.qml qml/FanCurveGraph.qml qml/HardwarePanel.qml qml/PowerPanel.qml qml/Main.qml qml/logic.js qml/PlayerSource.qml ${tabletka_media_players} qml/Bars.qml qml/Island.qml qml/ControlButton.qml qml/CoverArt.qml qml/MusicPlayer.qml qml/HomePanel.qml qml/TimerModel.qml qml/TimerCard.qml qml/QuickButtons.qml qml/weather.js qml/WeatherSource.qml qml/WeatherCard.qml qml/MonthCalendar.qml qml/UpNext.qml qml/MusicCard.qml qml/Prefs.qml qml/Tape.qml qml/TimerTab.qml qml/Pill.qml qml/PixelCat.qml qml/CharacterEyes.qml qml/IdleArt.qml qml/VolumeSlider.qml qml/Mixer.qml ${tabletka_sound_source} qml/SettingsWindow.qml qml/ClipboardTab.qml qml/NotesTab.qml qml/AlertView.qml qml/ShelfTab.qml qml/ColorTab.qml qml/JobsModel.qml qml/NotificationHistory.qml qml/NotificationsTab.qml qml/LyricsSource.qml qml/LyricsView.qml qml/UpdatesTab.qml qml/Slide.qml qml/TourCard.qml qml/PillMenu.qml qml/PeekSeekBar.qml qml/LivePosition.qml qml/CoverFlyer.qml qml/BluetoothDevices.qml
 )
 target_include_directories(dynamic-island PRIVATE src ${tabletka_platform_include_dir})
 qt_add_shaders(dynamic-island "shaders" PREFIX "/" FILES shaders/aurora.frag shaders/wave.frag shaders/fireflies.frag)
 target_link_libraries(dynamic-island PRIVATE
-    Qt6::Widgets Qt6::Quick Qt6::Network Qt6::Concurrent KF6::CalendarCore tabletka_update_verification
+    Qt6::Widgets Qt6::Quick Qt6::Network Qt6::Concurrent KF6::CalendarCore tabletka_update_core ${tabletka_updater_library}
     ${tabletka_clipboard_libraries}
     ${tabletka_platform_libraries}
 )
@@ -185,7 +202,7 @@ endif()
 enable_testing()
 
 qt_add_executable(tst_updateverification tests/cpp/tst_updateverification.cpp)
-target_link_libraries(tst_updateverification PRIVATE Qt6::Test tabletka_update_verification)
+target_link_libraries(tst_updateverification PRIVATE Qt6::Test tabletka_update_core)
 set_property(TARGET tst_updateverification PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
 add_test(NAME cpp_updateverification COMMAND tst_updateverification)
 
@@ -220,11 +237,20 @@ target_link_libraries(tst_audiospectrum PRIVATE Qt6::Test)
 add_test(NAME cpp_audiospectrum COMMAND tst_audiospectrum)
 
 if(WIN32)
+    qt_add_executable(tst_searchbackend tests/cpp/tst_searchbackend.cpp src/searchbackend.cpp src/searchbackend.h
+        src/windows/searchplatform.cpp src/windows/searchplatform.h)
+    target_include_directories(tst_searchbackend PRIVATE src)
+    target_compile_definitions(tst_searchbackend PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(tst_searchbackend PRIVATE Qt6::Test Qt6::Gui Qt6::Concurrent Shell32 Ole32 Uuid)
+    if(MSVC)
+        target_compile_options(tst_searchbackend PRIVATE /utf-8)
+    endif()
+    add_test(NAME cpp_searchbackend COMMAND tst_searchbackend)
     foreach(test_target IN ITEMS tst_notes tst_covercolor tst_history tst_calendar tst_clipboard tst_audiospectrum)
         set_property(TARGET ${test_target} PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     endforeach()
     find_program(QMLTESTRUNNER qmltestrunner HINTS ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS} REQUIRED)
-    foreach(suite IN ITEMS logic mixer pixelcat prefs settings weather)
+    foreach(suite IN ITEMS logic mixer pixelcat prefs settings weather smartbehavior searchpanel)
         add_test(NAME qml_${suite} COMMAND ${QMLTESTRUNNER} -input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_${suite}.qml")
         set_tests_properties(qml_${suite} PROPERTIES ENVIRONMENT

@@ -2,15 +2,60 @@ import QtQuick
 import org.kde.kirigami as Kirigami
 import Island
 import "logic.js" as L
+import "smartbehavior.js" as S
 
 Window {
     id: root
 
-    width: Math.min(900, screen?.width || 900)
-    // Keep the layer surface stable as the island morphs. Only the island is in its input region.
-    height: Math.min(760, screen?.height || 760, screen?.desktopAvailableHeight || 760)
-    visible: false
     readonly property bool windowsBackend: Qt.platform.os === "windows"
+    readonly property var updater: windowsBackend ? tabletkaUpdater : AppUpdater
+    readonly property var searchService: windowsBackend ? tabletkaSearch : null
+    property string nativeShortcutStatus: ""
+    property bool startupProbe: false
+    property bool sessionLocked: false
+    property bool trayShown: true
+    property bool restoreTrayHidden: false
+    property bool configured: false
+    readonly property bool fullSurface: smart.current.position !== 0
+    width: fullSurface ? (screen?.width || 900) : Math.min(900, screen?.width || 900)
+    height: fullSurface ? (screen?.height || 760) : Math.min(760, screen?.height || 760, screen?.desktopAvailableHeight || 760)
+    visible: configured && (startupProbe || trayShown && (!smart.hidden || island.opacity > 0)
+             && !smart.target.protected && (!smart.target.browserUnsafe || island.searchOpen))
+    readonly property real classicGap: prefs.shape.topGap < 0 ? 6 * island.pillAmount : Math.max(0, Math.min(72, prefs.shape.topGap))
+    readonly property rect outputArea: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
+    property rect nativeWorkArea
+    property real reservedTop: 0
+    property bool reservationFailed: false
+    readonly property rect availableArea: {
+        // Read attached geometry to invalidate this binding after panel/output changes.
+        const desktopWidth = screen?.desktopAvailableWidth
+        const desktopHeight = screen?.desktopAvailableHeight
+        if (windowsBackend)
+            return nativeWorkArea.width > 0 ? nativeWorkArea : outputArea
+        const f = fullScreen.foreground
+        const work = f.areas?.[screen?.name] ?? InputRegion.workArea(root)
+        return work.width > 0 && work.height > 0 ? Qt.rect(work.x, work.y, work.width, work.height) : outputArea
+    }
+    readonly property int zone: trayShown ? smart.exclusiveZone : 0
+    function updateReservation() {
+        if (configured && windowsBackend) {
+            reservationFailed = !InputRegion.reserve(root, zone)
+            if (zone === 0 || reservationFailed)
+                reservedTop = 0
+        }
+    }
+    onZoneChanged: updateReservation()
+    onConfiguredChanged: if (configured) {
+        updateReservation()
+        updateInputRegion()
+    }
+    property rect searchArea
+    readonly property rect islandPlacement: {
+        const area = island.searchOpen ? searchArea : smart.adaptive && !smart.reveal ? availableArea : outputArea
+        const at = S.placement(area, smart.current.position, island.width, island.height, smart.prefs.margin)
+        const originX = outputArea.x + (fullSurface ? 0 : (outputArea.width - width) / 2)
+        return Qt.rect(at.x - originX, at.y - outputArea.y, island.width, island.height)
+    }
     color: "transparent"
     flags: Qt.FramelessWindowHint
 
@@ -31,8 +76,14 @@ Window {
     }
 
     function updateInputRegion() {
-        if (windowsBackend)
-            InputRegion.setShape(root, island.inputRect, island.blurRadius, island.inputTopRadius, island.inputEar)
+        if (windowsBackend && !configured)
+            return
+        if (windowsBackend) {
+            InputRegion.setShape(root, smart.hidden ? Qt.rect(0, 0, 0, 0) : island.inputRect,
+                                 island.blurRadius, island.inputTopRadius, island.inputEar)
+            InputRegion.setPassthrough(root, smart.passthrough && !island.searchOpen)
+        } else if (smart.passthrough || smart.hidden)
+            InputRegion.setPassthrough(root)
         else
             InputRegion.set(root, island.inputRect)
         updateBlur()
@@ -41,7 +92,7 @@ Window {
     onVisibleChanged: if (windowsBackend) soundSource.suspended = !visible
 
     function updateBlur() {
-        InputRegion.setBlur(root, island.inputRect, island.blurRadius, island.blurBehind && island.translucent && island.height > 0.5)
+        InputRegion.setBlur(root, island.inputRect, island.blurRadius, !smart.passthrough && !smart.hidden && island.blurBehind && island.translucent && island.height > 0.5)
     }
 
     Prefs {
@@ -55,12 +106,12 @@ Window {
 
     SoundSource {
         id: soundSource
-        monitorOutput: (!root.windowsBackend || root.visible) && island.characterWantsLevel
+        monitorOutput: (!root.windowsBackend || root.visible) && !smart.hidden && island.characterWantsLevel
     }
 
     AudioSpectrum {
         id: outputSpectrum
-        active: (!root.windowsBackend || root.visible) && island.wantsSpectrum
+        active: (!root.windowsBackend || root.visible) && !smart.hidden && island.wantsSpectrum
         output: soundSource.defaultOutput?.name || ""
     }
 
@@ -141,9 +192,95 @@ Window {
                 island.open = false
         }
     }
+    function toggleSearch() {
+        if (island.searchOpen)
+            island.closeSearch()
+        else if (searchService?.options.enabled && !smart.target.protected) {
+            restoreTrayHidden = !trayShown
+            trayShown = true
+            searchArea = smart.adaptive && !smart.reveal ? availableArea : outputArea
+            PowerActions.refresh()
+            island.showSearch()
+        }
+    }
+
+    function searchAction(action) {
+        if (action.startsWith("kcm:")) {
+            island.closeSearch()
+            searchService.openSystemModule(action.slice(4))
+            return
+        }
+        if (action === "dnd") {
+            SystemStatus.setDnd(!SystemStatus.dnd)
+            return
+        }
+        island.closeSearch()
+        if (action === "lock" || action.startsWith("confirmed:"))
+            PowerActions.perform(action === "lock" ? action : action.slice(10), true)
+        else if (action === "settings" || action === "smart")
+            island.showSettings(action === "smart" ? 9 : 0)
+        else
+            island.openSearchTool(action)
+    }
+
+    Connections {
+        target: root.searchService
+        function onOptionsChanged() {
+            if (!root.searchService?.options.enabled && island.searchOpen)
+                island.closeSearch()
+        }
+    }
+
+    SmartBehavior {
+        id: smart
+        location: prefs.location
+        foreground: root.windowsBackend ? fullScreen.foreground : ({ ready: true })
+        output: root.screen?.name ?? ""
+        area: root.availableArea
+        outputArea: root.outputArea
+        classicGap: root.classicGap
+        naturalWidth: island.sizes[island.activities.length ? "compact" : "idle"].w
+        naturalHeight: island.activities.length ? island.compactHeight : island.barHeight
+        interacting: island.hovered || island.interactionHeld || island.open || island.menuOpen || island.hardwareOperationPending
+        searchOpen: island.searchOpen
+        settingsOpen: island.settingsOpen && island.open
+        playing: island.playing
+        locked: root.sessionLocked
+        wayland: root.windowsBackend
+        reservationFailed: root.reservationFailed
+        onOpenSettings: smartPage => island.showSettings(smartPage ? 9 : 0)
+        onDismissPanel: island.open = false
+        onPassthroughChanged: root.updateInputRegion()
+        onHiddenChanged: {
+            root.traceStep(hidden ? "Smart Behavior hid the island" : "Smart Behavior revealed the island")
+            root.updateInputRegion()
+        }
+    }
+    function desktopCommand(action) {
+        if (action === "search") {
+            toggleSearch()
+            return
+        }
+        trayShown = true
+        if (action === "smart" && !smart.target.protected)
+            island.showSettings(9)
+        else
+            smart.command(action)
+    }
+
     PanelShortcut {
-        onActivated: island.toggleFromKeyboard()
-        onClipboardActivated: island.openTabFromKeyboard("clipboard")
+        onActivated: {
+            if (smart.target.protected)
+                return
+            smart.command("launch")
+            island.toggleFromKeyboard()
+        }
+        onClipboardActivated: {
+            if (smart.target.protected)
+                return
+            smart.command("launch")
+            island.openTabFromKeyboard("clipboard")
+        }
     }
 
     function alert(a, ms) {
@@ -151,6 +288,8 @@ Window {
         if (fullScreen.active && !L.fullScreenAllowed(a, { levels: f.levels, jobs: f.jobs, privacy: f.privacy, devices: f.devices, power: f.power,
                                                             allNotifications: f.allNotifications, urgent: L.toList(f.urgent) }))
             return false
+        if (a.kind === "notification")
+            smart.peekNotification(ms)
         island.showAlert(a, ms)
         return true
     }
@@ -327,23 +466,44 @@ Window {
     }
 
     Connections {
-        target: AppUpdater
+        target: root.updater
         function onUpdateAvailable(version) {
             root.queueAlert({ kind: "notification", app: "TABLETKA", title: qsTr("Update available"),
-                              body: qsTr("Version %1 · Open Settings → Updates").arg(version) }, 6000)
+                              body: qsTr("Version %1 ? Open Settings ? Updates").arg(version) }, 6000)
         }
     }
 
     Island {
         id: island
-        anchors.horizontalCenter: parent.horizontalCenter
-        // The pill floats a little below the screen edge.
-        y: prefs.shape.topGap < 0 ? 6 * island.pillAmount : Math.max(0, Math.min(72, prefs.shape.topGap))
-        pill: prefs.style.look === "pill"
+        x: root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.width - width, root.islandPlacement.x)) : (root.width - width) / 2
+        y: root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.height - height, root.islandPlacement.y))
+                           : root.classicGap + root.reservedTop
+        opacity: smart.hidden ? 0 : smart.passthrough ? Math.max(15, Math.min(100, smart.prefs.clickOpacity)) / 100 : 1
+        visible: opacity > 0
+        Behavior on opacity {
+            enabled: smart.prefs.smooth && !smart.target.browserUnsafe && !prefs.character.reducedMotion
+            NumberAnimation { duration: Math.max(0, smart.prefs.duration); easing.type: Easing.OutCubic }
+        }
+        // Keep a relocation from sliding across an application whose frame it must avoid.
+        Behavior on x {
+            enabled: smart.adaptive && !fullScreen.foreground?.geometry && smart.prefs.smooth
+                     && !prefs.character.reducedMotion && !island.open
+            NumberAnimation { duration: smart.prefs.duration; easing.type: Easing.OutCubic }
+        }
+        Behavior on y {
+            enabled: smart.adaptive && !fullScreen.foreground?.geometry && smart.prefs.smooth
+                     && !prefs.character.reducedMotion && !island.open
+            NumberAnimation { duration: smart.prefs.duration; easing.type: Easing.OutCubic }
+        }
+        pill: (root.fullSurface && smart.current.position !== 0) || prefs.style.look === "pill"
+        smartMini: smart.mini
+        smartMinimumWidth: smart.adaptive && smart.prefs.resize && !open ? smart.prefs.minWidth : 0
+        smartMinimumHeight: smart.adaptive && !open && !alert && !tourActive ? smart.current.height : 0
         compactLayout: prefs.style.compactLayout
-        maxExpandedHeight: Math.max(0, root.height - y - 8)
+        maxExpandedHeight: Math.max(0, root.height - (root.fullSurface ? 0 : y) - 8)
         maxExpandedWidth: root.width - 24
-        maxCompactWidth: Math.max(0, root.width - 16)
+        maxCompactWidth: Math.max(0, Math.min(root.width - 16,
+            smart.adaptive && !open && !alert && !menuOpen && !tourActive && !smart.reveal ? smart.current.width : root.width))
         palette.accent: prefs.style.accent
         player: source.player
         playerChoices: source.choices
@@ -363,10 +523,7 @@ Window {
         customColor: prefs.style.color || "transparent"
         fillOpacity: L.islandOpacity(prefs.style.opacity, prefs.style.translucent) / 100
         blurBehind: prefs.style.translucent
-        onBlurRadiusChanged: {
-            if (root.windowsBackend) Qt.callLater(root.updateInputRegion)
-            else root.updateBlur()
-        }
+        onBlurRadiusChanged: if (root.windowsBackend) Qt.callLater(root.updateInputRegion); else root.updateBlur()
         onTranslucentChanged: root.updateBlur()
         onBlurBehindChanged: root.updateBlur()
         liveEdge: prefs.style.liveBars
@@ -410,8 +567,8 @@ Window {
         extraTool: prefs.panel.extraTool
         onExtraToolChanged: prefs.panel.extraTool = extraTool
         focus: true
-        onWantsKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
-        onOpenedByKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
+        onWantsKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen || searchOpen)
+        onOpenedByKeyboardChanged: InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen || searchOpen)
         barHeight: Math.max(24, Math.min(64, prefs.shape.height))
         idleWidth: Math.max(100, Math.min(320, prefs.shape.idleWidth))
         compactWidth: Math.max(160, Math.min(560, prefs.shape.compactWidth))
@@ -434,6 +591,8 @@ Window {
         cycleInterval: prefs.behaviour.cycleSeconds * 1000
         swipeHold: prefs.behaviour.swipeHoldSeconds * 1000
         openOnHover: prefs.behaviour.openOnHover
+                     && !(smart.adaptive && smart.prefs.browsers &&
+                          (S.browser(fullScreen.foreground?.app) || S.browser(fullScreen.foreground?.resourceClass)))
         character: prefs.character
         weatherEffects: prefs.weather
         collapseDelay: prefs.behaviour.collapseDelay
@@ -441,17 +600,33 @@ Window {
         settingsPrefs: prefs
         settingsCalendar: calendarSource
         settingsAppConfig: AppConfig
-        settingsUpdater: AppUpdater
         settingsBlur: blurSettings
+        settingsSmart: smart
+        settingsUpdater: root.updater
+        searchBackend: root.searchService
+        searchShortcut: root.nativeShortcutStatus
+        onSearchRequested: root.toggleSearch()
+        onSearchSystemAction: action => root.searchAction(action)
+        onSearchOpenChanged: {
+            InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen || searchOpen)
+            root.updateInputRegion()
+            if (searchOpen)
+                Qt.callLater(() => { if (island.searchOpen) root.requestActivate() })
+            else if (root.restoreTrayHidden) {
+                root.restoreTrayHidden = false
+                root.trayShown = false
+            }
+        }
+        shortcutStatus: root.nativeShortcutStatus
         onSettingsOpenChanged: {
-            InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen)
+            InputRegion.setKeyboard(root, wantsKeyboard, openedByKeyboard || settingsOpen || searchOpen)
             if (settingsOpen)
                 Qt.callLater(() => { if (island.settingsOpen) root.requestActivate() })
         }
         desktopCursorAvailable: fullScreen.cursorAvailable
         // Layer shell centers the top-anchored window on its output.
         desktopCursor: root.windowsBackend ? Qt.point(fullScreen.cursor.x - root.x, fullScreen.cursor.y - root.y)
-                          : Qt.point(fullScreen.cursor.x - Screen.virtualX - (Screen.width - root.width) / 2,
+                          : Qt.point(fullScreen.cursor.x - Screen.virtualX - (root.fullSurface ? 0 : (Screen.width - root.width) / 2),
                                 fullScreen.cursor.y - Screen.virtualY)
         panelTime: prefs.panel.time
         panelDate: prefs.panel.date
@@ -470,7 +645,7 @@ Window {
         onUpgradeRequested: updatesWatcher.upgrade()
         idleAnimation: prefs.idle.animation || "builtin:aurora"
         animateOnHoverOnly: prefs.idle.animateOnHoverOnly
-        userIdle: SystemStatus.userIdle
+        userIdle: SystemStatus.userIdle || smart.hidden
         onTourFinished: prefs.behaviour.tourSeen = true
         dnd: SystemStatus.dnd
         onMenuAction: key => {
@@ -501,20 +676,17 @@ Window {
             SystemStatus.refresh()
             calendarSource.refreshIfStale()
         }
-        onInputRectChanged: {
-            if (root.windowsBackend) Qt.callLater(root.updateInputRegion)
-            else root.updateInputRegion()
-        }
+        onInputRectChanged: if (root.windowsBackend) Qt.callLater(root.updateInputRegion); else root.updateInputRegion()
         onInputTopRadiusChanged: if (root.windowsBackend) Qt.callLater(root.updateInputRegion)
         onInputEarChanged: if (root.windowsBackend) Qt.callLater(root.updateInputRegion)
-        coveredByFullScreen: fullScreen.active
+        coveredByFullScreen: fullScreen.active && !smart.prefs.fullscreen
         onWantsFrontChanged: InputRegion.setLayer(root, wantsFront)
     }
 
     // The tour waits until startup's burst of alerts is over.
     Timer {
         interval: 4000
-        running: !prefs.behaviour.tourSeen
+        running: !smart.hidden && !prefs.behaviour.tourSeen && (!smart.adaptive || !fullScreen.foreground?.app)
         onTriggered: island.startTour()
     }
 

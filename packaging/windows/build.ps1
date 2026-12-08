@@ -2,11 +2,15 @@ param(
     [Parameter(Mandatory)][string]$CraftRoot,
     [Parameter(Mandatory)][string]$InnoCompiler,
     [string]$Version = '1.1.0-dev.2',
-    [string]$UpdatePublicKey = ''
+    [string]$UpdatePublicKey,
+    [string]$OutputDirectory = 'dist/windows'
 )
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
+if (-not $PSBoundParameters.ContainsKey('UpdatePublicKey')) {
+    $UpdatePublicKey = (Get-Content -Raw -LiteralPath "$root/data/update-public-key.hex").Trim()
+}
 $CraftRoot = (Resolve-Path $CraftRoot).Path
 $InnoCompiler = (Resolve-Path $InnoCompiler).Path
 
@@ -50,6 +54,12 @@ Copy-Item "$build/dynamic-island.exe" $exe
 Copy-Item "$build/tabletka-update-helper.exe" $payload
 Copy-Item "$root/LICENSE" $payload
 Set-Content -Encoding Ascii "$payload/tabletka.portable" 'TABLETKA'
+
+# Ship the redistributable runtime app-locally so Portable also works on a clean system.
+$crt = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64') -Directory -Filter 'Microsoft.VC*.CRT' |
+    Select-Object -First 1
+if (-not $crt) { throw 'The redistributable x64 MSVC runtime directory is missing.' }
+Copy-Item "$($crt.FullName)/*.dll" $payload
 
 # Give windeployqt the Windows QML tree without the Plasma media and mixer modules.
 Get-ChildItem "$root/qml" -File |
@@ -137,7 +147,7 @@ try {
 
 Invoke-Checked $InnoCompiler @("/DPayload=$payload", "/DOutputPath=$staging", "/DVersion=$Version", "$PSScriptRoot/tabletka.iss")
 Compress-Archive -LiteralPath $payload -DestinationPath "$staging/TABLETKA-Portable-x64.zip"
-$dist = Join-Path $root 'dist/windows'
+$dist = if ([System.IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $root $OutputDirectory }
 New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item "$staging/TABLETKA-Setup-x64.exe", "$staging/TABLETKA-Portable-x64.zip" $dist -Force
 Write-Host "Application: $exe"
