@@ -5,6 +5,22 @@ la `13235b3` ca referin??. Configura?ia versiunii comune
 `1.2.0-dev.3` este descris? ?n [preg?tirea release-ului comun](common-release.md).
 Pachetele acestei versiuni sunt preg?tite local pentru validare.
 
+## Rulare din checkout
+
+Din terminalul PowerShell din VS Code, rulează `.\run-dev.ps1`. Scriptul
+inițializează MSVC x64, caută prefixul MSVC Qt/KDE în `build/craft` și în
+variabilele de mediu, apoi configurează și compilează incremental în
+`build/windows-x64`. Pentru un alt prefix, folosește
+`.\run-dev.ps1 -Prefix C:\CraftRoot`. Prefixul trebuie să conțină Qt 6,
+CalendarCore, Kirigami, IconThemes, OpenSSL și LibArchive.
+
+Instanța de dezvoltare pornește cu un profil separat și cu acces hardware
+doar pentru citire. Scriptul închide grațios instanța anterioară din același
+director de compilare. Opțiunea `-Test` rulează CTest înainte de lansare,
+`-SmokeTest` verifică randarea primului cadru și închide aplicația, iar
+`-BuildOnly` compilează fără lansare. Jurnalele de pornire sunt în directorul
+de compilare.
+
 ## Compilare și distribuție
 
 Într-un shell Visual Studio x64, cu Qt și KDE instalate în prefixul Craft:
@@ -67,9 +83,8 @@ dezvoltare instalate, rămân de testat. Mai trebuie validate vizual
 Adaptive Position peste browsere, Reserved Space pe mai multe monitoare,
 click-through între procese și scenariile cu DPI mixt. Backendurile
 Windows Search și AppsFolder folosesc Shell, cu o căutare limitată în
-directoare drept rezervă pentru fișiere. Hardware Control rămâne
-indisponibil pe Windows până la validarea suportului real. Blocarea
-sesiunii și profilurile de alimentare sunt acțiunile Windows existente.
+directoare drept rezervă pentru fișiere. Pentru telemetria ASUS, diagnosticare și setările Windows de alimentare,
+vezi [suportul hardware Windows](windows-hardware.md).
 Revenirea automată după eșecul pornirii este disponibilă, iar restaurarea
 manuală din Update Center și recuperarea după oprirea forțată a helperului
 în mijlocul tranzacției rămân de implementat.

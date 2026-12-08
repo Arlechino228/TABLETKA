@@ -6,6 +6,7 @@
 #include "systemservices.h"
 #include "updateproduct.h"
 #include "updateverification.h"
+#include "windowshardwarecontrol.h"
 #include "windowsupdatetarget.h"
 #include <QQmlContext>
 #include <QProcess>
@@ -13,6 +14,7 @@
 #include <KIconTheme>
 #include <QAbstractNativeEventFilter>
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QEvent>
 #include <QIcon>
 #include <QMenu>
@@ -49,16 +51,35 @@ public:
     }
 };
 
+QString currentPowerSource()
+{
+    SYSTEM_POWER_STATUS status{};
+    if (!GetSystemPowerStatus(&status) || status.ACLineStatus > 1)
+        return {};
+    return status.ACLineStatus == 1 ? QStringLiteral("ac") : QStringLiteral("dc");
+}
+
 class PowerEvents : public QAbstractNativeEventFilter
 {
 public:
-    PowerEvents(SystemStatus *system, PowerActions *power) : m_system(system), m_power(power) {}
+    PowerEvents(SystemStatus *system, PowerActions *power, HardwareControl *hardware)
+        : m_system(system), m_power(power), m_hardware(hardware) {}
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *) override
     {
         const auto *event = static_cast<MSG *>(message);
         if (type == "windows_generic_MSG" && event->message == WM_POWERBROADCAST) {
             m_system->refreshBattery();
             m_power->refreshProfiles();
+            if (event->wParam == PBT_APMSUSPEND)
+                m_hardware->suspend(true);
+            else if (event->wParam == PBT_APMRESUMEAUTOMATIC) {
+                m_hardware->suspend(false);
+                m_hardware->powerSourceChanged(currentPowerSource());
+            } else if (event->wParam == PBT_POWERSETTINGCHANGE) {
+                const auto *setting = reinterpret_cast<const POWERBROADCAST_SETTING *>(event->lParam);
+                if (setting && IsEqualGUID(setting->PowerSetting, GUID_ACDC_POWER_SOURCE))
+                    m_hardware->powerSourceChanged(currentPowerSource());
+            }
         }
         if (type == "windows_generic_MSG" && event->message == WM_WTSSESSION_CHANGE && window) {
             if (event->wParam == WTS_SESSION_LOCK || event->wParam == WTS_SESSION_UNLOCK)
@@ -75,6 +96,7 @@ public:
 private:
     SystemStatus *m_system;
     PowerActions *m_power;
+    HardwareControl *m_hardware;
 };
 }
 
@@ -87,8 +109,19 @@ int main(int argc, char *argv[])
     QApplication app(argc, argv);
     if (!apartment.initialized)
         return 1;
-    app.setApplicationName(QStringLiteral("TABLETKA"));
-    app.setApplicationDisplayName(QStringLiteral("TABLETKA"));
+    const bool development = app.arguments().contains(QStringLiteral("--development"));
+    QStringList restartArguments;
+    if (development) {
+        const auto buildId = QCryptographicHash::hash(app.applicationDirPath().toCaseFolded().toUtf8(),
+                                                       QCryptographicHash::Sha256).toHex().left(12);
+        app.setApplicationName(QStringLiteral("TABLETKA-dev-%1").arg(QString::fromLatin1(buildId)));
+        restartArguments.append(QStringLiteral("--development"));
+    } else {
+        app.setApplicationName(QStringLiteral("TABLETKA"));
+    }
+    if (app.arguments().contains(QStringLiteral("--hardware-read-only")))
+        restartArguments.append(QStringLiteral("--hardware-read-only"));
+    app.setApplicationDisplayName(development ? QStringLiteral("TABLETKA (Development)") : QStringLiteral("TABLETKA"));
     app.setApplicationVersion(QStringLiteral(TABLETKA_VERSION));
     app.setWindowIcon(QIcon(QStringLiteral(":/tabletka.ico")));
 
@@ -104,6 +137,8 @@ int main(int argc, char *argv[])
         const auto result = broker->start(requested);
         if (result != InstanceBroker::Primary)
             return result == InstanceBroker::Forwarded ? 0 : 1;
+        if (requested == QStringLiteral("quit"))
+            return 0;
     }
     bool restart = false;
     SearchBackend search(AppConfig::defaultPath());
@@ -125,7 +160,8 @@ int main(int argc, char *argv[])
 
     auto *system = engine.singletonInstance<SystemStatus *>("Island", "SystemStatus");
     auto *power = engine.singletonInstance<PowerActions *>("Island", "PowerActions");
-    if (!system || !power)
+    auto *hardware = engine.singletonInstance<HardwareControl *>("Island", "HardwareControl");
+    if (!system || !power || !hardware)
         return 1;
     window->setTitle(app.applicationDisplayName());
     if (smoke) {
@@ -138,7 +174,7 @@ int main(int argc, char *argv[])
     WindowEvents windowEvents;
     window->installEventFilter(&windowEvents);
     system->setAudio(engine.singletonInstance<WindowsAudio *>("Island", "WindowsAudio"));
-    PowerEvents powerEvents(system, power);
+    PowerEvents powerEvents(system, power, hardware);
     powerEvents.window = window;
     app.installNativeEventFilter(&powerEvents);
     const bool hotkey = !smoke && RegisterHotKey(nullptr, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE);
@@ -146,6 +182,8 @@ int main(int argc, char *argv[])
                                                        : QObject::tr("Search shortcut unavailable"));
     system->refreshBattery();
     power->refreshProfiles();
+    if (!smoke)
+        hardware->powerSourceChanged(currentPowerSource(), true);
 
     QPointer<QScreen> selected;
     const auto place = [&] {
@@ -205,7 +243,7 @@ int main(int argc, char *argv[])
     QMenu menu;
     if (trayAvailable) {
         app.setQuitOnLastWindowClosed(false);
-        tray.setToolTip(QStringLiteral("TABLETKA"));
+        tray.setToolTip(app.applicationDisplayName());
         const auto toggle = [window, dispatch] {
             if (window->isVisible())
                 window->setProperty("trayShown", false);
@@ -258,7 +296,7 @@ int main(int argc, char *argv[])
     if (hotkey)
         UnregisterHotKey(nullptr, 1);
     broker.reset();
-    if (restart && !QProcess::startDetached(app.applicationFilePath(), {}, app.applicationDirPath()))
+    if (restart && !QProcess::startDetached(app.applicationFilePath(), restartArguments, app.applicationDirPath()))
         return 1;
     return result;
 }

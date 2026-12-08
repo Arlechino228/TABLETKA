@@ -15,7 +15,10 @@ QString AppConfig::defaultPath()
 namespace {
 QString runCommand()
 {
-    return QStringLiteral("\"%1\"").arg(QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
+    QString command = QStringLiteral("\"%1\"").arg(QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
+    if (QCoreApplication::arguments().contains(QStringLiteral("--development")))
+        command += QStringLiteral(" --development --hardware-read-only");
+    return command;
 }
 }
 
@@ -27,13 +30,13 @@ QString AppConfig::autostartPath()
 bool AppConfig::autostart() const
 {
     const QSettings startup(autostartPath(), QSettings::NativeFormat);
-    return startup.value(QStringLiteral("TABLETKA")).toString() == runCommand();
+    return startup.value(QCoreApplication::applicationName()).toString() == runCommand();
 }
 
 void AppConfig::setAutostart(bool enabled)
 {
     QSettings startup(autostartPath(), QSettings::NativeFormat);
-    const auto key = QStringLiteral("TABLETKA");
+    const auto key = QCoreApplication::applicationName();
     if (enabled)
         startup.setValue(key, runCommand());
     else

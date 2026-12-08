@@ -706,9 +706,23 @@ Item {
         visible: opacity > 0
         opacity: panel.hardwareActive ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
-        sourceComponent: HardwarePanel {
+        sourceComponent: panel.hardwareBackend?.data?.windows ? windowsHardwarePanel : linuxHardwarePanel
+    }
+
+    Component {
+        id: linuxHardwarePanel
+        HardwarePanel {
             backend: panel.hardwareBackend
             linuxPower: panel.powerBackend
+            reducedMotion: panel.reducedMotion
+            availableHeight: Math.max(0, panel.availablePanelHeight - tabContent.y)
+        }
+    }
+
+    Component {
+        id: windowsHardwarePanel
+        WindowsHardwarePanel {
+            backend: panel.hardwareBackend
             reducedMotion: panel.reducedMotion
             availableHeight: Math.max(0, panel.availablePanelHeight - tabContent.y)
         }
@@ -727,6 +741,8 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
         sourceComponent: SystemPanel {
             power: panel.powerBackend
+            windowsPower: !!panel.hardwareBackend?.data?.windows
+            onHardwareRequested: panel.toggleHardware()
             status: panel.batteryBackend
             wifiBackend: panel.wifiBackend
             devices: panel.btDevices

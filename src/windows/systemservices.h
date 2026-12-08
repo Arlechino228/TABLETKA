@@ -131,51 +131,6 @@ private:
     QString m_error;
 };
 
-class HardwareControl : public QObject
-{
-    Q_OBJECT
-    QML_ELEMENT
-    QML_SINGLETON
-    Q_PROPERTY(QVariantMap data READ data NOTIFY changed)
-    Q_PROPERTY(bool available READ available NOTIFY changed)
-    Q_PROPERTY(bool busy READ busy NOTIFY changed)
-    Q_PROPERTY(QString error READ error NOTIFY changed)
-    Q_PROPERTY(bool staticAura READ staticAura NOTIFY changed)
-    Q_PROPERTY(QVariantMap fanCurves READ fanCurves NOTIFY changed)
-    Q_PROPERTY(QString fanProfile READ fanProfile NOTIFY changed)
-    Q_PROPERTY(QStringList cpuManagers READ cpuManagers NOTIFY changed)
-    Q_PROPERTY(bool cpuDrift READ cpuDrift NOTIFY changed)
-    Q_PROPERTY(bool cpuPresetSaved READ cpuPresetSaved NOTIFY changed)
-public:
-    using QObject::QObject;
-    QVariantMap data() const { return {}; }
-    bool available() const { return false; }
-    bool busy() const { return false; }
-    QString error() const { return tr("Hardware controls are unavailable on Windows."); }
-    bool staticAura() const { return false; }
-    QVariantMap fanCurves() const { return {}; }
-    QString fanProfile() const { return {}; }
-    QStringList cpuManagers() const { return {}; }
-    bool cpuDrift() const { return false; }
-    bool cpuPresetSaved() const { return false; }
-
-    Q_INVOKABLE bool hasCpuPreset(const QString &) const { return false; }
-    Q_INVOKABLE void setActive(bool) {}
-    Q_INVOKABLE void setFirmware(const QString &, int, bool = false) {}
-    Q_INVOKABLE void setProfile(const QString &) {}
-    Q_INVOKABLE void setChargeLimit(int) {}
-    Q_INVOKABLE void setKeyboardBrightness(int) {}
-    Q_INVOKABLE void setAuraColor(const QString &) {}
-    Q_INVOKABLE void loadFanProfile(const QString &) {}
-    Q_INVOKABLE void setCpuSetting(const QString &, const QString &) {}
-    Q_INVOKABLE void saveCpuPreset(bool) {}
-    Q_INVOKABLE void setCurve(const QString &, const QString &, const QString &, const QString &) {}
-    Q_INVOKABLE void enableCurve(const QString &, const QString &, bool) {}
-    Q_INVOKABLE void resetCurves(const QString &) {}
-Q_SIGNALS:
-    void changed();
-};
-
 class BluetoothWatcher : public QObject
 {
     Q_OBJECT

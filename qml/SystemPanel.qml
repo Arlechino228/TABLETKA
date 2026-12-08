@@ -8,6 +8,8 @@ ColumnLayout {
     id: panel
     required property var status
     required property var power
+    property bool windowsPower: false
+    signal hardwareRequested()
     property var sound: null
     property var wifiBackend: null
     property var devices: []
@@ -118,6 +120,8 @@ ColumnLayout {
                 compact: true
                 Layout.fillWidth: true
                 backend: panel.power
+                windowsPower: panel.windowsPower
+                onHardwareRequested: panel.hardwareRequested()
                 battery: panel.status
             }
             Item { Layout.fillHeight: true }

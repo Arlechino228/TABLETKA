@@ -7,6 +7,8 @@ ColumnLayout {
     required property var backend
     required property var battery
     property bool compact: false
+    property bool windowsPower: false
+    signal hardwareRequested()
     readonly property bool charging: battery.batteryState === "Charging"
     property string pending: ""
     spacing: 12
@@ -49,6 +51,12 @@ ColumnLayout {
         font.pixelSize: 16
         font.weight: Font.DemiBold
         color: palette.windowText
+    }
+
+    PillButton {
+        visible: view.windowsPower
+        text: qsTr("Hardware & Performance")
+        onClicked: view.hardwareRequested()
     }
 
     GridLayout {
@@ -200,6 +208,13 @@ ColumnLayout {
                 view.backend.perform(action, true)
             }
         }
+    }
+
+    Text {
+        visible: view.windowsPower
+        text: qsTr("Windows power plan")
+        color: palette.windowText
+        font.bold: true
     }
 
     RowLayout {

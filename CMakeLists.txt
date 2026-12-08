@@ -133,12 +133,14 @@ elseif(WIN32)
         src/windows/instancebroker.cpp src/windows/instancebroker.h
         src/windows/desktopservices.h src/windows/desktopservices.cpp
         src/windows/power.cpp
+        src/windows/windowshardwarecontrol.h src/windows/windowshardwarecontrol.cpp
+        src/windows/asushardware.h src/windows/asushardware.cpp
         src/windows/mediaservices.h src/windows/mediaservices.cpp
         src/windows/audio.h src/windows/audio.cpp
         src/audiospectrum.h src/windows/audiospectrum.cpp
         src/windows/systemservices.h
     )
-    set(tabletka_platform_libraries KF6::Kirigami KF6::IconThemes PowrProf User32 Gdi32 Dwmapi Shell32 Ole32 Uuid WindowsApp Wtsapi32)
+    set(tabletka_platform_libraries KF6::Kirigami KF6::IconThemes PowrProf User32 Gdi32 Dwmapi Shell32 Ole32 Uuid WindowsApp Wtsapi32 Advapi32 OleAut32 Wbemuuid)
     # The source tree also contains Plasma-only QML files for the Linux build.
     set(tabletka_qml_options NO_IMPORT_SCAN)
 else()
@@ -178,7 +180,7 @@ qt_add_qml_module(dynamic-island
         src/clipboardhistory.h src/clipboardhistory.cpp src/clipboardplatform.h
         ${tabletka_clipboard_backend}
         ${tabletka_platform_sources}
-    QML_FILES qml/SmartBehavior.qml qml/SmartBehaviorSettings.qml qml/smartbehavior.js qml/SearchPanel.qml qml/SearchSettings.qml qml/UpdateCenter.qml qml/PillButton.qml qml/PillSlider.qml qml/SegmentedPills.qml qml/SystemPanel.qml qml/WifiPanel.qml qml/IslandCharacter.qml qml/characters.js qml/CharacterWeather.qml qml/AudioSpectrumEdge.qml qml/PillWeather.qml qml/WeatherPage.qml qml/HardwareSlider.qml qml/FanCurveGraph.qml qml/HardwarePanel.qml qml/PowerPanel.qml qml/Main.qml qml/logic.js qml/PlayerSource.qml ${tabletka_media_players} qml/Bars.qml qml/Island.qml qml/ControlButton.qml qml/CoverArt.qml qml/MusicPlayer.qml qml/HomePanel.qml qml/TimerModel.qml qml/TimerCard.qml qml/QuickButtons.qml qml/weather.js qml/WeatherSource.qml qml/WeatherCard.qml qml/MonthCalendar.qml qml/UpNext.qml qml/MusicCard.qml qml/Prefs.qml qml/Tape.qml qml/TimerTab.qml qml/Pill.qml qml/PixelCat.qml qml/CharacterEyes.qml qml/IdleArt.qml qml/VolumeSlider.qml qml/Mixer.qml ${tabletka_sound_source} qml/SettingsWindow.qml qml/ClipboardTab.qml qml/NotesTab.qml qml/AlertView.qml qml/ShelfTab.qml qml/ColorTab.qml qml/JobsModel.qml qml/NotificationHistory.qml qml/NotificationsTab.qml qml/LyricsSource.qml qml/LyricsView.qml qml/UpdatesTab.qml qml/Slide.qml qml/TourCard.qml qml/PillMenu.qml qml/PeekSeekBar.qml qml/LivePosition.qml qml/CoverFlyer.qml qml/BluetoothDevices.qml
+    QML_FILES qml/SmartBehavior.qml qml/SmartBehaviorSettings.qml qml/smartbehavior.js qml/SearchPanel.qml qml/SearchSettings.qml qml/UpdateCenter.qml qml/PillButton.qml qml/PillSlider.qml qml/SegmentedPills.qml qml/SystemPanel.qml qml/WifiPanel.qml qml/IslandCharacter.qml qml/characters.js qml/CharacterWeather.qml qml/AudioSpectrumEdge.qml qml/PillWeather.qml qml/WeatherPage.qml qml/HardwareSlider.qml qml/FanCurveGraph.qml qml/HardwarePanel.qml qml/WindowsHardwarePanel.qml qml/PowerPanel.qml qml/Main.qml qml/logic.js qml/PlayerSource.qml ${tabletka_media_players} qml/Bars.qml qml/Island.qml qml/ControlButton.qml qml/CoverArt.qml qml/MusicPlayer.qml qml/HomePanel.qml qml/TimerModel.qml qml/TimerCard.qml qml/QuickButtons.qml qml/weather.js qml/WeatherSource.qml qml/WeatherCard.qml qml/MonthCalendar.qml qml/UpNext.qml qml/MusicCard.qml qml/Prefs.qml qml/Tape.qml qml/TimerTab.qml qml/Pill.qml qml/PixelCat.qml qml/CharacterEyes.qml qml/IdleArt.qml qml/VolumeSlider.qml qml/Mixer.qml ${tabletka_sound_source} qml/SettingsWindow.qml qml/ClipboardTab.qml qml/NotesTab.qml qml/AlertView.qml qml/ShelfTab.qml qml/ColorTab.qml qml/JobsModel.qml qml/NotificationHistory.qml qml/NotificationsTab.qml qml/LyricsSource.qml qml/LyricsView.qml qml/UpdatesTab.qml qml/Slide.qml qml/TourCard.qml qml/PillMenu.qml qml/PeekSeekBar.qml qml/LivePosition.qml qml/CoverFlyer.qml qml/BluetoothDevices.qml
 )
 target_include_directories(dynamic-island PRIVATE src ${tabletka_platform_include_dir})
 qt_add_shaders(dynamic-island "shaders" PREFIX "/" FILES shaders/aurora.frag shaders/wave.frag shaders/fireflies.frag)
@@ -246,11 +248,25 @@ if(WIN32)
         target_compile_options(tst_searchbackend PRIVATE /utf-8)
     endif()
     add_test(NAME cpp_searchbackend COMMAND tst_searchbackend)
+    qt_add_executable(tst_windowshardware tests/cpp/tst_windowshardware.cpp
+        src/windows/asushardware.cpp src/windows/asushardware.h
+        src/windows/windowshardwarecontrol.cpp src/windows/windowshardwarecontrol.h
+        src/windows/appconfig.cpp src/appconfigstorage.cpp src/appconfig.h)
+    target_include_directories(tst_windowshardware PRIVATE src src/windows)
+    target_compile_features(tst_windowshardware PRIVATE cxx_std_20)
+    target_compile_definitions(tst_windowshardware PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(tst_windowshardware PRIVATE Qt6::Test Qt6::Gui Qt6::Qml
+        PowrProf Advapi32 Gdi32 Ole32 OleAut32 Uuid Wbemuuid)
+    set_property(TARGET tst_windowshardware PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+    if(MSVC)
+        target_compile_options(tst_windowshardware PRIVATE /utf-8)
+    endif()
+    add_test(NAME cpp_windowshardware COMMAND tst_windowshardware)
     foreach(test_target IN ITEMS tst_notes tst_covercolor tst_history tst_calendar tst_clipboard tst_audiospectrum)
         set_property(TARGET ${test_target} PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     endforeach()
     find_program(QMLTESTRUNNER qmltestrunner HINTS ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS} REQUIRED)
-    foreach(suite IN ITEMS logic mixer pixelcat prefs settings weather smartbehavior searchpanel)
+    foreach(suite IN ITEMS logic mixer pixelcat prefs settings weather smartbehavior searchpanel windowshardwarepanel)
         add_test(NAME qml_${suite} COMMAND ${QMLTESTRUNNER} -input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_${suite}.qml")
         set_tests_properties(qml_${suite} PROPERTIES ENVIRONMENT
