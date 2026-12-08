@@ -136,6 +136,17 @@ public key refuse release offers. The source-build version defaults to
 `0.0.0-dev.0`. See the [Update Center guide](docs/application-updates.md)
 for compatibility, packaging, signing and rollback.
 
+#### Binary Desktop bundle
+
+For a compatible binary bundle, extract the Desktop archive and run
+`bash install.sh`. The user installer needs the native runtime libraries
+and KDE/Wayland plugins, with no build tools. It installs the app, launcher,
+icon and update helper in `~/.local`. Enable autostart in Settings if desired.
+To uninstall a bundle-managed installation, run
+`"$HOME/.local/bin/tabletka-desktop-uninstall" --uninstall`.
+The [cross-platform inventory](docs/cross-platform.md) covers packaging,
+Windows parity and the shared update protocol.
+
 ### 6. Install system-wide (optional)
 
 ```bash
