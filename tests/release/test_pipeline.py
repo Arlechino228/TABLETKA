@@ -105,8 +105,30 @@ class ReleasePipeline(unittest.TestCase):
         self.fixtures()
         invalid = {**self.secrets, "TABLETKA_UPDATE_KEY_PASSWORD": "incorrect"}
         result = self.assemble("sign", "linux", self.root / "bad-password", secrets=invalid, ok=False)
-        self.assertNotIn("incorrect", result.stderr)
-        self.assemble("sign", "linux", self.root / "bad-key", secrets=self.secrets, key="12" * 32, ok=False)
+        self.assertIn("Could not decrypt signing key", result.stderr)
+        self.assertNotIn("incorrect", result.stdout + result.stderr)
+        self.run_pipeline("record", "linux", "--source", LINUX_SOURCE,
+                          "--folder", self.root / "linux", key="12" * 32)
+        result = self.assemble("sign", "linux", self.root / "bad-key",
+                               secrets=self.secrets, key="12" * 32, ok=False)
+        self.assertIn("does not match the configured Ed25519 public key", result.stderr)
+
+    def test_signing_accepts_pem_crlf_and_rejects_malformed_secrets(self):
+        self.fixtures()
+        pem = self.secrets["TABLETKA_UPDATE_PRIVATE_KEY"]
+        portable_pem = {**self.secrets, "TABLETKA_UPDATE_PRIVATE_KEY": pem.rstrip().replace("\n", "\r\n")}
+        out = self.root / "signed-crlf"
+        self.assemble("sign", "windows", out, secrets=portable_pem)
+        self.run_pipeline("verify", "windows", "--folder", out)
+        for name, changes, diagnostic in (
+            ("truncated", {"TABLETKA_UPDATE_PRIVATE_KEY": pem[:90]}, "complete encrypted PKCS#8 PEM"),
+            ("extra-line", {"TABLETKA_UPDATE_KEY_PASSWORD": "temporary-test-password\r"}, "without CR, LF or NUL"),
+        ):
+            with self.subTest(name=name):
+                result = self.assemble("sign", "windows", self.root / name,
+                                       secrets={**self.secrets, **changes}, ok=False)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertNotIn("temporary-test-password", result.stdout + result.stderr)
 
     def test_prepare_rejects_mismatched_metadata(self):
         self.fixtures()

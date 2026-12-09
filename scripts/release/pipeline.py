@@ -60,32 +60,58 @@ def verify(folder, key):
                 "-rawin", "-in", str(folder / MANIFEST), "-sigfile", str(folder / SIGNATURE))
 
 
-def sign(folder, key):
-    # OpenSSL reads the encrypted PEM and passphrase through independent pipes.
-    # A one-shot Ed25519 operation reads the public manifest from a regular file.
-    password = os.environ.pop("TABLETKA_UPDATE_KEY_PASSWORD").encode()
-    private = os.environ.pop("TABLETKA_UPDATE_PRIVATE_KEY").encode()
-    if not private.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----") or not password or b"\n" in password:
-        raise ValueError("Expected an encrypted PKCS#8 key and single-line passphrase")
+def signing_openssl(key_file, password, operation, *arguments):
+    key_file.seek(0)
     read_fd, write_fd = os.pipe()
     try:
-        if len(password) > 1023:
-            raise ValueError("Passphrase exceeds the supported size")
-        os.write(write_fd, password + b"\n")
-        os.close(write_fd)
-        write_fd = None
-        signature = subprocess.run(
-            ["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", "/dev/stdin",
-             "-passin", f"fd:{read_fd}", "-in", str(folder / MANIFEST)],
-            input=private, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            pass_fds=(read_fd,), check=True,
-        ).stdout
+        # The validated passphrase fits in a Linux pipe without a reader.
+        with os.fdopen(write_fd, "wb") as writer:
+            writer.write(password + b"\n")
+        key_fd = key_file.fileno()
+        result = subprocess.run(
+            ["openssl", *arguments, "-inkey" if operation == "sign" else "-in",
+             f"/proc/self/fd/{key_fd}", "-passin", f"fd:{read_fd}"],
+            stdin=subprocess.DEVNULL, capture_output=True, pass_fds=(key_fd, read_fd),
+        )
     finally:
         os.close(read_fd)
-        if write_fd is not None:
-            os.close(write_fd)
+    if result.returncode:
+        # Map known failures to fixed messages. Never log raw OpenSSL stderr.
+        error = result.stderr.lower()
+        if b"bad decrypt" in error or b"cipherfinal error" in error:
+            raise ValueError("Could not decrypt signing key. Check that the environment passphrase matches the encrypted PEM.")
+        if b"unsupported" in error or b"could not read" in error or b"no start line" in error:
+            raise ValueError("OpenSSL could not load the signing key. Check that the secret contains a complete encrypted PKCS#8 PEM with a supported cipher.")
+        raise ValueError(f"OpenSSL {operation} failed with status {result.returncode}.")
+    return result.stdout
+
+
+def sign(folder, key):
+    password = os.environ.pop("TABLETKA_UPDATE_KEY_PASSWORD", "").encode()
+    private = os.environ.pop("TABLETKA_UPDATE_PRIVATE_KEY", "").encode()
+    private = private.replace(b"\r\n", b"\n").strip(b"\n")
+    if not (private.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----\n")
+            and private.endswith(b"\n-----END ENCRYPTED PRIVATE KEY-----")):
+        raise ValueError("Signing key secret must contain a complete encrypted PKCS#8 PEM.")
+    if not password or any(character in password for character in (b"\n", b"\r", b"\0")):
+        raise ValueError("Signing passphrase secret must contain one nonempty line without CR, LF or NUL.")
+    if len(password) > 1023:
+        raise ValueError("Passphrase exceeds the supported size.")
+    print(openssl("version").decode("ascii", errors="replace").strip(), flush=True)
+    # A seekable anonymous Linux file keeps the PEM off disk and separates it
+    # from the single-use password pipe. Pass only these descriptors to OpenSSL.
+    with os.fdopen(os.memfd_create("tabletka-signing-key", os.MFD_CLOEXEC), "w+b") as key_file:
+        key_file.write(private + b"\n")
+        key_file.flush()
+        public = signing_openssl(key_file, password, "key validation", "pkey", "-pubout", "-outform", "DER")
+        expected_public = bytes.fromhex("302a300506032b6570032100" + key)
+        if public != expected_public:
+            raise ValueError("Signing key does not match the configured Ed25519 public key.")
+        signature = signing_openssl(
+            key_file, password, "sign", "pkeyutl", "-sign", "-rawin", "-in", str(folder / MANIFEST)
+        )
     if len(signature) != 64:
-        raise ValueError("Expected a raw Ed25519 signature")
+        raise ValueError("Expected a raw Ed25519 signature.")
     (folder / SIGNATURE).write_bytes(signature)
     verify(folder, key)
 
