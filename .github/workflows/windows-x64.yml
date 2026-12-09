@@ -28,23 +28,16 @@ jobs:
       run:
         shell: powershell
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: '3.12'
           architecture: x64
       - name: Provision Qt and KDE Frameworks
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force build/tooling | Out-Null
-          $prefix = "$PWD/build/craft"
-          $bootstrap = "$PWD/build/tooling/CraftBootstrap.py"
-          $env:CRAFT_LOG_FILE = "$PWD/build/tooling/craft.log"
-          Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/KDE/craft/master/setup/CraftBootstrap.py -OutFile $bootstrap
-          python $bootstrap --prefix $prefix --branch master --use-defaults
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python "$prefix/craft/bin/craft.py" libs/qt6/qtbase libs/qt6/qtdeclarative libs/qt6/qtshadertools libs/qt6/qttools kde/frameworks/tier1/kirigami kde/frameworks/tier1/kcalendarcore kde/frameworks/tier3/kiconthemes kde/frameworks/tier1/breeze-icons
-          exit $LASTEXITCODE
+        shell: pwsh
+        run: ./packaging/windows/provision-craft.ps1
       - name: Install Inno Setup
         run: |
           $ErrorActionPreference = 'Stop'
@@ -74,7 +67,7 @@ jobs:
           ./packaging/windows/build.ps1 @buildOptions
           python ./packaging/prepare-update-manifest.py --version $env:TABLETKA_RELEASE_VERSION --windows-dir dist/windows --notes "Windows build metadata" --output dist/windows/TABLETKA-update-windows.json
           exit $LASTEXITCODE
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: TABLETKA-Windows-x64
           if-no-files-found: error
