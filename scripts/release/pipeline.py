@@ -37,7 +37,7 @@ def expected(platform, args, folder):
         raise ValueError("Invalid source or platform")
     return {
         "platform": platform, "version": args.version, "commit": args.source,
-        "publicKey": args.key.lower(), "run": os.environ["GITHUB_RUN_ID"],
+        "publicKey": args.key.lower(), "run": args.reuse_run_id or os.environ["GITHUB_RUN_ID"],
         "files": {name: digest(folder / name) for name in names(platform, args.version)},
     }
 
@@ -165,6 +165,13 @@ def assemble(args):
         sign(out, args.key)
     checksums = "".join(f"{digest(path)}  {path.name}\n" for path in sorted(out.iterdir()))
     (out / "SHA256SUMS").write_text(checksums, encoding="ascii")
+    if args.original_candidate:
+        original = args.original_candidate
+        if {path.name for path in original.iterdir()} != {path.name for path in out.iterdir()}:
+            raise ValueError("Original candidate file set does not match")
+        for path in out.iterdir():
+            if digest(original / path.name) != digest(path):
+                raise ValueError(f"Original candidate differs: {path.name}")
 
 
 def main():
@@ -178,7 +185,14 @@ def main():
     parser.add_argument("--windows-source", default="")
     parser.add_argument("--folder", type=Path)
     parser.add_argument("--artifacts", type=Path)
+    parser.add_argument("--reuse-run-id", default="")
+    parser.add_argument("--original-candidate", type=Path)
     args = parser.parse_args()
+    if args.reuse_run_id and (args.operation not in ("prepare", "sign")
+                              or not re.fullmatch(r"[1-9][0-9]{0,19}", args.reuse_run_id)):
+        parser.error("Invalid source run ID or operation")
+    if args.original_candidate and (args.operation != "prepare" or not args.reuse_run_id):
+        parser.error("Original candidate is only valid when preparing a reused build")
     version = r"(?:0|[1-9][0-9]{0,8})"
     suffix = {"stable": "", "beta": rf"-beta\.{version}", "development": rf"-dev\.{version}"}[args.channel]
     if not re.fullmatch(rf"{version}\.{version}\.{version}{suffix}", args.version):

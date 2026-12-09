@@ -115,6 +115,19 @@ class ReleasePipeline(unittest.TestCase):
         self.run_pipeline("prepare", "windows", "--windows-source", LINUX_SOURCE,
                           "--artifacts", self.root, "--folder", self.root / "bad-source", ok=False)
 
+    def test_reuse_preserves_original_provenance_and_checks_candidate(self):
+        self.fixtures()
+        original = self.root / "original"
+        self.assemble("prepare", "both", original)
+        self.environment["GITHUB_RUN_ID"] = "43"
+        shared = ("--source", LINUX_SOURCE, "--windows-source", WINDOWS_SOURCE,
+                  "--artifacts", self.root)
+        options = ("--reuse-run-id", "42", "--original-candidate", original)
+        self.run_pipeline("prepare", "both", *shared, *options, "--folder", self.root / "reused")
+        self.run_pipeline("prepare", "both", *shared, "--folder", self.root / "wrong-run", ok=False)
+        (original / "CHANGELOG.md").write_text("wrong notes")
+        self.run_pipeline("prepare", "both", *shared, *options, "--folder", self.root / "changed", ok=False)
+
     def test_existing_version_is_refused_and_network_failure_is_fatal(self):
         git = self.root / "git"
         git.write_text('#!/bin/sh\n[ -z "$MOCK_GIT_FAILURE" ] || exit 1\nprintf "%s" "$MOCK_REFS"\n')

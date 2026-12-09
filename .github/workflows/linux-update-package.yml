@@ -21,6 +21,10 @@ on:
         description: Optional release notes
         type: string
         required: false
+      reuse_run_id:
+        description: Optional successful source run ID. Use the same platform, version, channel and changelog.
+        type: string
+        required: false
       mode:
         description: Release mode
         type: choice
@@ -40,16 +44,24 @@ defaults:
 
 env:
   RELEASE_VERSION: ${{ inputs.version }}
+  REUSE_RUN_ID: ${{ inputs.reuse_run_id }}
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
   plan:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     outputs:
       channel: ${{ steps.plan.outputs.channel }}
       platform: ${{ steps.plan.outputs.platform }}
       windows: ${{ steps.plan.outputs.windows }}
+      source: ${{ steps.plan.outputs.source }}
+      linux_artifact: ${{ steps.plan.outputs.linux_artifact }}
+      windows_artifact: ${{ steps.plan.outputs.windows_artifact }}
+      candidate_artifact: ${{ steps.plan.outputs.candidate_artifact }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -70,18 +82,25 @@ jobs:
           if [[ "$RELEASE_MODE" != "Build and test only" ]]; then
             bash scripts/release/check-version.sh "$RELEASE_VERSION"
           fi
+          printf 'platform=%s\nchannel=%s\n' "$platform" "$channel" >> "$GITHUB_OUTPUT"
+          if [[ -n "$REUSE_RUN_ID" ]]; then
+            [[ "$RELEASE_MODE" != "Build and test only" ]]
+            python3 scripts/release/reuse.py "$REUSE_RUN_ID" "$platform" >> "$GITHUB_OUTPUT"
+            printf 'Reusing validated build artifacts from run %s.\n' "$REUSE_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           windows=
           if [[ "$platform" != linux ]]; then
             ref=$(git ls-remote --exit-code origin refs/heads/develop-windows)
             windows=${ref%%$'\t'*}
             [[ "$windows" =~ ^[0-9a-f]{40}$ ]]
           fi
-          printf 'platform=%s\nchannel=%s\nwindows=%s\n' "$platform" "$channel" "$windows" >> "$GITHUB_OUTPUT"
+          printf 'source=%s\nwindows=%s\n' "$GITHUB_SHA" "$windows" >> "$GITHUB_OUTPUT"
           printf 'Linux / release orchestration: `%s`\n\nWindows: `%s`\n' "$GITHUB_SHA" "${windows:-omitted}" >> "$GITHUB_STEP_SUMMARY"
 
   linux:
     needs: plan
-    if: needs.plan.outputs.platform != 'windows'
+    if: inputs.reuse_run_id == '' && needs.plan.outputs.platform != 'windows'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -135,7 +154,7 @@ jobs:
 
   windows:
     needs: plan
-    if: needs.plan.outputs.platform != 'linux'
+    if: inputs.reuse_run_id == '' && needs.plan.outputs.platform != 'linux'
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -170,33 +189,67 @@ jobs:
     needs: [plan, linux, windows]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' && inputs.mode != 'Build and test only'
-          && (needs.linux.result == 'success' || needs.plan.outputs.platform == 'windows')
-          && (needs.windows.result == 'success' || needs.plan.outputs.platform == 'linux') }}
+          && ((inputs.reuse_run_id != '' && needs.linux.result == 'skipped' && needs.windows.result == 'skipped')
+          || (inputs.reuse_run_id == ''
+          && (needs.linux.result == 'success' || (needs.plan.outputs.platform == 'windows' && needs.linux.result == 'skipped'))
+          && (needs.windows.result == 'success' || (needs.plan.outputs.platform == 'linux' && needs.windows.result == 'skipped')))) }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
-        if: needs.plan.outputs.platform != 'windows'
+        if: inputs.reuse_run_id == '' && needs.plan.outputs.platform != 'windows'
         with:
           name: linux-manjaro-${{ github.run_attempt }}
           path: packages/linux
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
-        if: needs.plan.outputs.platform != 'linux'
+        if: inputs.reuse_run_id != '' && needs.plan.outputs.platform != 'windows'
+        with:
+          artifact-ids: ${{ needs.plan.outputs.linux_artifact }}
+          path: packages/linux
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run_id }}
+          digest-mismatch: error
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        if: inputs.reuse_run_id == '' && needs.plan.outputs.platform != 'linux'
         with:
           name: windows-${{ github.run_attempt }}
           path: packages/windows
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        if: inputs.reuse_run_id != '' && needs.plan.outputs.platform != 'linux'
+        with:
+          artifact-ids: ${{ needs.plan.outputs.windows_artifact }}
+          path: packages/windows
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run_id }}
+          digest-mismatch: error
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        if: inputs.reuse_run_id != ''
+        with:
+          artifact-ids: ${{ needs.plan.outputs.candidate_artifact }}
+          path: original-candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run_id }}
+          digest-mismatch: error
       - name: Assemble unsigned release candidate
         env:
           PLATFORM: ${{ needs.plan.outputs.platform }}
           RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
+          BUILD_SOURCE: ${{ needs.plan.outputs.source }}
           WINDOWS_SOURCE: ${{ needs.plan.outputs.windows }}
           RELEASE_NOTES: ${{ inputs.changelog }}
         run: |
+          reuse_args=()
+          if [[ -n "$REUSE_RUN_ID" ]]; then
+            reuse_args+=(--reuse-run-id "$REUSE_RUN_ID" --original-candidate original-candidate)
+          fi
           python3 scripts/release/pipeline.py prepare --platform "$PLATFORM" --version "$RELEASE_VERSION" \
             --channel "$RELEASE_CHANNEL" --key "$(cat data/update-public-key.hex)" \
-            --source "$GITHUB_SHA" --windows-source "$WINDOWS_SOURCE" --artifacts packages --folder candidate
+            --source "$BUILD_SOURCE" --windows-source "$WINDOWS_SOURCE" --artifacts packages --folder candidate "${reuse_args[@]}"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: unsigned-candidate-${{ github.run_attempt }}
@@ -205,8 +258,13 @@ jobs:
 
   sign:
     needs: [plan, prepare]
-    if: github.ref == 'refs/heads/main' && inputs.mode == 'Publish release'
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.mode == 'Publish release'
+          && needs.plan.result == 'success' && needs.prepare.result == 'success' }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     environment: tabletka-release
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -214,28 +272,49 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
-        if: needs.plan.outputs.platform != 'windows'
+        if: inputs.reuse_run_id == '' && needs.plan.outputs.platform != 'windows'
         with:
           name: linux-manjaro-${{ github.run_attempt }}
           path: packages/linux
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
-        if: needs.plan.outputs.platform != 'linux'
+        if: inputs.reuse_run_id != '' && needs.plan.outputs.platform != 'windows'
+        with:
+          artifact-ids: ${{ needs.plan.outputs.linux_artifact }}
+          path: packages/linux
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run_id }}
+          digest-mismatch: error
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        if: inputs.reuse_run_id == '' && needs.plan.outputs.platform != 'linux'
         with:
           name: windows-${{ github.run_attempt }}
           path: packages/windows
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        if: inputs.reuse_run_id != '' && needs.plan.outputs.platform != 'linux'
+        with:
+          artifact-ids: ${{ needs.plan.outputs.windows_artifact }}
+          path: packages/windows
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run_id }}
+          digest-mismatch: error
       - name: Validate and sign release
         env:
           PLATFORM: ${{ needs.plan.outputs.platform }}
           RELEASE_CHANNEL: ${{ needs.plan.outputs.channel }}
+          BUILD_SOURCE: ${{ needs.plan.outputs.source }}
           WINDOWS_SOURCE: ${{ needs.plan.outputs.windows }}
           RELEASE_NOTES: ${{ inputs.changelog }}
           TABLETKA_UPDATE_PRIVATE_KEY: ${{ secrets.TABLETKA_UPDATE_PRIVATE_KEY }}
           TABLETKA_UPDATE_KEY_PASSWORD: ${{ secrets.TABLETKA_UPDATE_KEY_PASSWORD }}
         run: |
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          reuse_args=()
+          if [[ -n "$REUSE_RUN_ID" ]]; then
+            reuse_args+=(--reuse-run-id "$REUSE_RUN_ID")
+          fi
           python3 scripts/release/pipeline.py sign --platform "$PLATFORM" --version "$RELEASE_VERSION" \
             --channel "$RELEASE_CHANNEL" --key "$(cat data/update-public-key.hex)" \
-            --source "$GITHUB_SHA" --windows-source "$WINDOWS_SOURCE" --artifacts packages --folder signed
+            --source "$BUILD_SOURCE" --windows-source "$WINDOWS_SOURCE" --artifacts packages --folder signed "${reuse_args[@]}"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: signed-release-${{ github.run_attempt }}
@@ -243,8 +322,10 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [plan, sign]
-    if: github.ref == 'refs/heads/main' && inputs.mode == 'Publish release'
+    needs: [plan, prepare, sign]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.mode == 'Publish release'
+          && needs.plan.result == 'success' && needs.prepare.result == 'success' && needs.sign.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

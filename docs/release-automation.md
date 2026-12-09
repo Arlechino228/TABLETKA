@@ -40,6 +40,17 @@ identificatorul rulării și hashurile pachetelor apar în proveniență.
    înainte de rezervarea tagului, deoarece artefactele sunt specifice
    încercării GitHub.
 
+## Reutilizarea unui build aprobat pentru verificare
+
+Pentru a relua pregătirea sau publicarea fără recompilare, completează
+`reuse_run_id` cu ID-ul unei rulări reușite a workflow-ului de release de pe
+`main` și păstrează platforma, versiunea, canalul și changelogul originale.
+Sunt necesare joburile de build și test ale platformelor selectate și
+candidatul nesemnat din aceeași încercare. Pipeline-ul verifică sursa prin
+API-ul GitHub, descarcă artefactele după ID, reconstituie candidatul și îl
+compară fișier cu fișier cu originalul. Publicarea cere în continuare
+aprobarea environment-ului `tabletka-release`.
+
 ## Environment și cheia oficială
 
 Auditul a confirmat environment-ul `tabletka-release`, regula de deployment
