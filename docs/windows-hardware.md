@@ -1,5 +1,12 @@
 # ASUS hardware on Windows
 
+For the current native transport, independently observed factory curves/temperature,
+boost capability enumeration, interactive-only firmware validator and remaining blockers,
+see [Native ASUS Phase 2](windows-hardware-phase2.md). The sections below preserve the
+initial WMI-only validation record; Phase 2 supersedes its CPU-temperature and binary-transport limitations.
+
+## Initial WMI-only implementation record
+
 TABLETKA opens the local `root\wmi` namespace through native COM on a worker thread. It enumerates `AsusAtkWmi_WMNB` signatures, selects the active instance, and sends only the `DSTS` status query. Static device discovery runs on the first opening, on resume when the panel is open, and on demand. While the panel is open, fan readings refresh every three seconds. Closing the panel stops polling.
 
 CPU and GPU fan RPM interpretation is enabled for `ASUS TUF Gaming A15 FA507NV_FA507NV` with BIOS `FA507NV.318`. The two fans were observed returning changing values with the presence bit set. The units are 100 RPM per count. Other models and BIOS versions can expose raw probe results in the diagnostic report. [ASUS device IDs in the Linux kernel](https://github.com/torvalds/linux/blob/master/include/linux/platform_data/x86/asus-wmi.h) · [Fan telemetry units](https://github.com/torvalds/linux/blob/master/drivers/platform/x86/asus-wmi.c) · [Microsoft WMI method signatures](https://learn.microsoft.com/windows/win32/api/wbemcli/nf-wbemcli-iwbemclassobject-getmethod)

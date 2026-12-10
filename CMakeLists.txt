@@ -135,6 +135,8 @@ elseif(WIN32)
         src/windows/power.cpp
         src/windows/windowshardwarecontrol.h src/windows/windowshardwarecontrol.cpp
         src/windows/asushardware.h src/windows/asushardware.cpp
+        src/windows/asustransport.h src/windows/asustransport.cpp
+        src/windows/asusfirmware.h src/windows/asusfirmware.cpp
         src/windows/mediaservices.h src/windows/mediaservices.cpp
         src/windows/audio.h src/windows/audio.cpp
         src/audiospectrum.h src/windows/audiospectrum.cpp
@@ -250,6 +252,8 @@ if(WIN32)
     add_test(NAME cpp_searchbackend COMMAND tst_searchbackend)
     qt_add_executable(tst_windowshardware tests/cpp/tst_windowshardware.cpp
         src/windows/asushardware.cpp src/windows/asushardware.h
+        src/windows/asustransport.cpp src/windows/asustransport.h
+        src/windows/asusfirmware.cpp src/windows/asusfirmware.h
         src/windows/windowshardwarecontrol.cpp src/windows/windowshardwarecontrol.h
         src/windows/appconfig.cpp src/appconfigstorage.cpp src/appconfig.h)
     target_include_directories(tst_windowshardware PRIVATE src src/windows)
@@ -262,6 +266,27 @@ if(WIN32)
         target_compile_options(tst_windowshardware PRIVATE /utf-8)
     endif()
     add_test(NAME cpp_windowshardware COMMAND tst_windowshardware)
+    foreach(tool IN ITEMS tabletka_hardware_probe tst_asustransport)
+        if(tool STREQUAL "tabletka_hardware_probe")
+            set(tool_main tools/tabletka_hardware_probe.cpp)
+            set(tool_qt Qt6::Core)
+        else()
+            set(tool_main tests/cpp/tst_asustransport.cpp)
+            set(tool_qt Qt6::Test)
+        endif()
+        qt_add_executable(${tool} ${tool_main} src/windows/asushardware.cpp
+            src/windows/asustransport.cpp src/windows/asusfirmware.cpp)
+        target_include_directories(${tool} PRIVATE src/windows)
+        target_compile_features(${tool} PRIVATE cxx_std_20)
+        target_compile_definitions(${tool} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+        target_link_libraries(${tool} PRIVATE ${tool_qt} PowrProf Advapi32 Gdi32 Ole32 OleAut32 Uuid Wbemuuid)
+        set_property(TARGET ${tool} PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+        if(MSVC)
+            target_compile_options(${tool} PRIVATE /utf-8)
+        endif()
+    endforeach()
+    add_test(NAME cpp_asustransport COMMAND tst_asustransport)
+
     foreach(test_target IN ITEMS tst_notes tst_covercolor tst_history tst_calendar tst_clipboard tst_audiospectrum)
         set_property(TARGET ${test_target} PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     endforeach()

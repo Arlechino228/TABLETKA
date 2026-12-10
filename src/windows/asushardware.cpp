@@ -1,4 +1,5 @@
 #include "asushardware.h"
+#include "asusfirmware.h"
 
 #include <windows.h>
 #if __has_include(<d3dkmthk.h>)
@@ -11,6 +12,7 @@
 #include <tlhelp32.h>
 #include <wbemidl.h>
 #include <QCoreApplication>
+#include <QJsonDocument>
 #include <QStringList>
 #include <algorithm>
 #include <array>
@@ -86,6 +88,13 @@ struct Variant {
 constexpr wchar_t wmiClass[] = L"AsusAtkWmi_WMNB";
 constexpr long timeLimit = 2000;
 
+// Microsoft documents this ABI but some Windows SDKs omit its declaration.
+// https://learn.microsoft.com/windows/win32/power/processor-power-information-str
+struct WindowsProcessorPowerInformation {
+    ULONG Number, MaxMhz, CurrentMhz, MhzLimit, MaxIdleState, CurrentIdleState;
+};
+static_assert(sizeof(WindowsProcessorPowerInformation) == 24);
+
 bool uintParameter(IWbemClassObject *signature, const wchar_t *name)
 {
     CIMTYPE type = 0;
@@ -111,9 +120,20 @@ QString signatureText(IWbemClassObject *signature)
     return QStringLiteral("(%1)").arg(parameters.join(", "));
 }
 
-class AsusWmi
+class AsusWmi : public AsusTransport
 {
 public:
+    FirmwareReply exchange(AsusMethod method, AsusDevice device, const QByteArray &arguments, int capacity) override
+    {
+        // The advertised WMI signature has scalar arguments/results only. Never coerce
+        // byte arrays into Control_status or truncate an ASUS curve into a DWORD.
+        if (method != AsusMethod::Query || arguments != scalarArgument(0) || capacity < 4)
+            return {ProbeState::Unsupported, {}, 0, "WMI scalar contract cannot represent this request", "ASUS WMI COM"};
+        if (!m_dsts.get()) return {ProbeState::Unavailable, {}, 0, "WMI not connected", "ASUS WMI COM"};
+        const auto probe = read(quint32(device));
+        return {probe.state, probe.state == ProbeState::Available ? scalarArgument(probe.status) : QByteArray(),
+                0, probe.detail, "ASUS WMI COM"};
+    }
     ~AsusWmi()
     {
         reset();
@@ -377,6 +397,19 @@ public:
                 result.insert(key + "Writable",
                               PowerSettingAccessCheck(ac ? ACCESS_AC_POWER_SETTING_INDEX : ACCESS_DC_POWER_SETTING_INDEX,
                                                       setting.id) == ERROR_SUCCESS);
+                if (key == "boost") {
+                    QVariantList options;
+                    for (ULONG index = 0; index < 32; ++index) {
+                        DWORD type = 0, candidate = 0, bytes = sizeof(candidate);
+                        const DWORD code = PowerReadPossibleValue(nullptr, &GUID_PROCESSOR_SETTINGS_SUBGROUP,
+                            &boostId, &type, index, reinterpret_cast<PUCHAR>(&candidate), &bytes);
+                        if (code == ERROR_NO_MORE_ITEMS || code == ERROR_FILE_NOT_FOUND) break;
+                        if (code == ERROR_SUCCESS && type == REG_DWORD && bytes == sizeof(DWORD) && candidate <= 6
+                            && !options.contains(int(candidate))) options.append(int(candidate));
+                    }
+                    result.insert("boostOptions", options);
+                    if (options.isEmpty()) result.insert("boostWritable", false);
+                }
             }
         }
         return result;
@@ -425,6 +458,8 @@ public:
             if (setting == cpuSettings.end() || !scheme || !ok || it.value().toDouble() != value
                 || (key == "boost" ? value > 6 || old > 6 : value > 100 || old > 100))
                 return tr("Invalid Windows processor setting.");
+            if (key == "boost" && !before.value("boostOptions").toList().contains(int(value)))
+                return tr("This boost mode was not enumerated by the active Windows policy.");
             updates.push_back({setting->id, old, value});
         }
 
@@ -596,14 +631,16 @@ public:
         rediscover |= std::exchange(m_reconnect, false);
         if (rediscover)
             discover();
-        Snapshot result{{{"windows", true}}, {}, {}};
+        Snapshot result{{{"windows", true}, {"model", m_model}, {"bios", m_bios},
+                         {"manufacturer", m_manufacturer}, {"competing", m_competing},
+                         {"firmware", m_firmware}}, {}, {}};
         QStringList report{
             tr("Manufacturer: %1").arg(m_manufacturer),
             tr("Model: %1").arg(m_model),
             tr("BIOS: %1").arg(m_bios),
             tr("ASUS WMI: %1 %2").arg(probeLabel(m_provider.state), m_provider.detail).trimmed(),
             tr("Firmware profile: N/A"),
-            tr("CPU temperature sensor: N/A"),
+            tr("CPU temperature: native endpoint evaluated below"),
             tr("Firmware controls: unverified for this model and BIOS"),
         };
         if (m_provider.state == ProbeState::Available) {
@@ -625,6 +662,23 @@ public:
         } else if (m_asus) {
             result.error = tr("ASUS WMI: %1 %2").arg(probeLabel(m_provider.state), m_provider.detail).trimmed();
         }
+        // Native transport is a fallback for firmware data the scalar WMI provider cannot expose.
+        if (m_knownFans && m_native) {
+            AsusFirmware native(*m_native);
+            const auto temp = native.query(AsusDevice::CpuTemperature);
+            const auto raw = temp.scalar();
+            if (raw && (*raw & 0xffff0000u) == 0x10000u && (*raw & 0xffffu) > 0 && (*raw & 0xffffu) <= 125)
+                result.data.insert("cpuTemp", int(*raw & 0xffffu));
+            for (const auto &fan : {std::pair{AsusDevice::CpuFan, "cpuFan"}, std::pair{AsusDevice::GpuFan, "gpuFan"}}) {
+                if (result.data.contains(fan.second)) continue;
+                const auto response = native.query(fan.first).scalar();
+                const auto rpm = response ? fanRpm(decodeDeviceStatus(*response)) : std::nullopt;
+                if (rpm) result.data.insert(fan.second, *rpm);
+            }
+            report.append(QStringLiteral("Native ASUS discovery JSON:\n")
+                + QString::fromUtf8(QJsonDocument::fromVariant(m_firmware).toJson()));
+            report.append(result.data.contains("cpuTemp") ? tr("CPU temperature: ASUS firmware sensor (not direct AMD Tdie)") : tr("CPU temperature: native endpoint unavailable"));
+        }
         if (!m_wmi.methods.isEmpty())
             report.append(QStringList{tr("AsusAtkWmi_WMNB methods (input → output)")} + m_wmi.methods);
         if (!m_competing.isEmpty())
@@ -641,6 +695,22 @@ public:
 #endif
         const auto scheme = activeScheme();
         result.data.insert("windowsPower", QVariantMap{{"ac", m_power.read(true, scheme)}, {"dc", m_power.read(false, scheme)}});
+        SYSTEM_INFO system{};
+        GetNativeSystemInfo(&system);
+        if (system.dwNumberOfProcessors > 0 && system.dwNumberOfProcessors <= 256) {
+            std::vector<WindowsProcessorPowerInformation> processors(system.dwNumberOfProcessors);
+            if (CallNtPowerInformation(ProcessorInformation, nullptr, 0, processors.data(),
+                                      ULONG(processors.size() * sizeof(WindowsProcessorPowerInformation))) == 0) {
+                double sum = 0;
+                bool valid = true;
+                for (const auto &processor : processors) {
+                    valid &= processor.CurrentMhz > 0 && processor.CurrentMhz <= 10000;
+                    sum += processor.CurrentMhz;
+                }
+                if (valid) result.data.insert("cpuClockMhz", sum / processors.size());
+                report.append(tr("CPU clock: Windows-reported mean CurrentMhz, not measured effective clock"));
+            }
+        }
         result.diagnostics = report.join(QLatin1Char('\n'));
         if (m_retryDiscovery && ++m_retryCount >= 10) {
             m_retryCount = 0;
@@ -676,11 +746,18 @@ private:
             for (size_t i = 0; i < devices.size(); ++i)
                 m_probes[i] = m_wmi.read(devices[i].id);
         }
+        m_native = m_asus ? createNativeAsusTransport() : nullptr;
+        if (m_native) {
+            AsusFirmware firmware(*m_native);
+            m_firmware = firmware.discover(m_model, m_bios);
+        } else m_firmware = {{"writeValidated", false}, {"reason", "ASUS manufacturer not detected"}};
         m_retryDiscovery = m_provider.state == ProbeState::Unavailable;
         m_retryCount = 0;
     }
 
     AsusWmi m_wmi;
+    std::unique_ptr<AsusTransport> m_native;
+    QVariantMap m_firmware;
 #ifdef TABLETKA_WDDM_TELEMETRY
     DiscreteGpuTemperature m_gpu;
 #endif
