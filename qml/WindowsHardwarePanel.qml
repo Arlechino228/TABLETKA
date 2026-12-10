@@ -29,6 +29,10 @@ ColumnLayout {
         qsTr("Efficient enabled"), qsTr("Efficient aggressive"),
         qsTr("Aggressive at guaranteed"), qsTr("Efficient aggressive at guaranteed")
     ]
+    readonly property var supportedBoosts: (power.boostOptions || []).map(value => ({ value: value, label: boostModes[value] }))
+    property string factoryProfile: "balanced"
+    readonly property var firmware: snapshot.firmware || ({})
+    readonly property var factory: firmware.profiles?.[factoryProfile] || ({})
     readonly property var presets: backend.presets || []
     readonly property var selected: presets[presetPicker.currentIndex]
     readonly property var automaticChoices: [
@@ -119,6 +123,13 @@ ColumnLayout {
                                     visible: card.modelData.key !== "chassis"
                                     text: qsTr("Temperature  %1").arg(view.metric(view.snapshot[card.modelData.key + "Temp"], qsTr(" °C")))
                                 }
+                                Caption {
+                                    visible: card.modelData.key === "cpu" && typeof view.snapshot.cpuClockMhz === "number"
+                                    text: qsTr("Windows clock  %1 MHz").arg(Math.round(view.snapshot.cpuClockMhz || 0))
+                                    QQC.ToolTip.visible: clockHover.hovered
+                                    QQC.ToolTip.text: qsTr("Windows-reported processor throttle clock, not measured effective core frequency.")
+                                    HoverHandler { id: clockHover }
+                                }
                             }
                         }
                     }
@@ -167,6 +178,47 @@ ColumnLayout {
                 }
 
                 ColumnLayout {
+                    visible: !view.showDiagnostics && !!view.firmware.profiles
+                    Layout.fillWidth: true
+                    Caption { text: qsTr("ASUS firmware · validation required"); font.bold: true }
+                    Caption { text: view.firmware.performance?.reason || qsTr("Native transport discovery pending") }
+                    QQC.ComboBox {
+                        objectName: "factoryProfilePicker"
+                        Layout.fillWidth: true
+                        model: ["balanced", "silent", "turbo"]
+                        currentIndex: model.indexOf(view.factoryProfile)
+                        onActivated: index => view.factoryProfile = model[index]
+                        Accessible.name: qsTr("Factory curve profile (read-only preview)")
+                    }
+                    Repeater {
+                        model: ["cpu", "gpu"]
+                        ColumnLayout {
+                            id: factoryFan
+                            required property string modelData
+                            readonly property var capability: view.factory[modelData] || ({})
+                            Layout.fillWidth: true
+                            Caption { text: (factoryFan.modelData === "cpu" ? qsTr("CPU factory curve") : qsTr("GPU factory curve")) + " · " + (factoryFan.capability.access || qsTr("Unavailable")) }
+                            FanCurveGraph {
+                                objectName: factoryFan.modelData + "FactoryCurve"
+                                Layout.fillWidth: true
+                                source: factoryFan.capability.graph || ""
+                                editable: false
+                            }
+                            Caption { text: factoryFan.capability.reason || qsTr("Unavailable"); color: palette.placeholderText }
+                        }
+                    }
+                    QQC.Switch {
+                        objectName: "customFirmwareLimits"
+                        text: qsTr("Custom SPL / SPPT / FPPT (validation required)")
+                        checked: false
+                        enabled: false
+                        QQC.ToolTip.visible: hovered
+                        QQC.ToolTip.text: qsTr("SPL: sustained watts; SPPT: slow temporary watts; FPPT: short boost watts. Valid ranges, defaults and recovery have not been verified for this BIOS.")
+                    }
+                    Caption { text: qsTr("Firmware writes remain disabled in the application. Use the separate interactive hardware probe to validate one command and its recovery; diagnostics never unlock controls automatically.") }
+                }
+
+                ColumnLayout {
                     visible: !view.showDiagnostics && view.advanced
                     Layout.fillWidth: true
                     spacing: 6
@@ -198,13 +250,14 @@ ColumnLayout {
                         Layout.fillWidth: true
                         visible: typeof view.power.boost === "number"
                         enabled: view.writable && !!view.power.boostWritable
-                        model: view.boostModes
-                        currentIndex: view.power.boost ?? -1
+                        model: view.supportedBoosts
+                        textRole: "label"
+                        currentIndex: model.findIndex(option => option.value === view.power.boost)
                         Accessible.name: qsTr("CPU boost")
                         displayText: qsTr("CPU boost  %1").arg(currentText || qsTr("N/A"))
                         QQC.ToolTip.visible: hovered
                         QQC.ToolTip.text: qsTr("Controls how Windows requests CPU performance above the nominal level.")
-                        onActivated: index => view.backend.applyPower(view.source, { boost: index })
+                        onActivated: index => view.backend.applyPower(view.source, { boost: model[index].value })
                     }
                     GridLayout {
                         visible: typeof view.power.min === "number" && typeof view.power.max === "number"

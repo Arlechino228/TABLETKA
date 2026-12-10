@@ -39,6 +39,32 @@ Item {
         name: "WindowsHardwarePanel"
         when: windowShown
 
+        function test_enumeratedBoostValues() {
+            const panel = createTemporaryObject(fixture, parent)
+            panel.backend.data = { windowsPower: { ac: {boost: 4, boostWritable: true, boostOptions: [0,2,4,6]} } }
+            panel.advanced = true
+            const picker = findChild(panel, "windowsBoost")
+            tryVerify(() => picker.visible && picker.enabled)
+            compare(picker.count, 4)
+            compare(picker.currentIndex, 2)
+            picker.activated(3)
+            compare(panel.backend.request, ["ac", {boost: 6}])
+            panel.backend.data = { windowsPower: { ac: {boost: 4, boostWritable: false, boostOptions: []} } }
+            verify(!picker.enabled)
+        }
+
+        function test_firmwarePreviewNeverWrites() {
+            const panel = createTemporaryObject(fixture, parent)
+            panel.backend.data = { firmware: {performance: {reason:"Validation required"}, profiles: {
+                balanced: {cpu: {graph:"30c:0,40c:25,50c:51,60c:76,70c:102,80c:153,90c:204,90c:204", valid:true, access:"read-only-factory"}}
+            } } }
+            const graph = findChild(panel, "cpuFactoryCurve")
+            tryVerify(() => graph !== null && graph.visible)
+            verify(!graph.editable)
+            verify(!findChild(panel, "customFirmwareLimits").enabled)
+            compare(panel.backend.request, [])
+        }
+
         function test_missingTelemetryAndPermissions() {
             const panel = createTemporaryObject(fixture, parent)
             verify(panel !== null)

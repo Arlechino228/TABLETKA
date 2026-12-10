@@ -74,10 +74,14 @@ void HardwareControl::suspend(bool suspended)
     m_writesAllowed = !m_suspended && !m_readOnly;
     if (suspended) {
         ++m_epoch;
+        m_rediscover = true;
         m_timer.stop();
         m_snapshot.data.remove("cpuFan");
         m_snapshot.data.remove("gpuFan");
         m_snapshot.data.remove("gpuTemp");
+        m_snapshot.data.remove("cpuTemp");
+        m_snapshot.data.remove("cpuClockMhz");
+        m_snapshot.data.remove("firmware");
         m_snapshot.data.remove("chassisFan");
         m_snapshot.data.remove("windowsPower");
         Q_EMIT changed();
