@@ -56,7 +56,8 @@ function decide(p, f, output, area, width, height, previous, context) {
     const configured = rule.position >= 0 ? rule.position : (mode === 4 ? p.position : 0)
     const preferred = mode === 2 ? configured % 3 : configured
     const result = { mode: mode, position: preferred, width: width, height: height, hidden: false, mini: !!rule.mini }
-    if ((p.locked && context.locked) || (p.fullscreen && sameOutput && f.fullscreen)) {
+    if ((p.locked && context.locked) || (p.fullscreen && sameOutput && f.fullscreen
+            && !(context.windows && (mode === 1 || context.settings || context.reveal)))) {
         result.hidden = true
         result.protected = true
         return result
@@ -74,7 +75,11 @@ function decide(p, f, output, area, width, height, previous, context) {
         normal.y = normalArea.y + (context.classicGap ?? 0)
     const conflict = intersects(normal, geometry, mode === 4 ? p.sensitivity : 0)
     const fillsWork = geometry && f.work && geometry.width >= f.work.width - 4 && geometry.height >= f.work.height - 4
-    if (conflict && (rule.autoHide || mode === 1 && (f.maximized || fillsWork))) {
+    if (conflict && (rule.autoHide || mode === 1 && (context.windows || f.maximized || fillsWork))) {
+        if (context.windows && mode === 1 && context.dimOnOverlap) {
+            result.dimmed = !(p.media && context.playing)
+            return result
+        }
         result.hidden = !(p.media && context.playing)
         return result
     }

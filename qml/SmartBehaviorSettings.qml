@@ -25,6 +25,14 @@ ColumnLayout {
 
     Section { text: "Visibility mode" }
     QQC.ComboBox {
+        visible: view.smart?.windows && view.prefs.mode === 1
+        Layout.fillWidth: true
+        Accessible.name: qsTr("Auto-hide action")
+        model: [qsTr("Hide completely"), qsTr("Reduce opacity")]
+        currentIndex: view.prefs.dimOnOverlap ? 1 : 0
+        onActivated: index => view.prefs.dimOnOverlap = index === 1
+    }
+    QQC.ComboBox {
         Layout.fillWidth: true
         model: S.modes
         currentIndex: view.prefs.mode

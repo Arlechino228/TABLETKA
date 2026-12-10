@@ -10,6 +10,7 @@ Row {
     property color color: palette.brightText
     // The output's peak level, or -1 when it isn't being measured.
     property real level: -1
+    property bool smoothMeter: false
     readonly property bool live: running && level >= 0
     property real phase: 0
 
@@ -33,6 +34,10 @@ Row {
             anchors.bottom: parent.bottom
             // Reads running so it settles back to 3 when the loop stops; an assignment would break the binding.
             height: bars.live ? L.barHeight(bars.level, bar.index, bars.phase) : (bars.running, 3)
+            Behavior on height {
+                enabled: bars.smoothMeter && (bars.live || !bars.running)
+                NumberAnimation { duration: 85; easing.type: Easing.OutQuad }
+            }
 
             SequentialAnimation on height {
                 running: bars.running && !bars.live

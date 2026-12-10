@@ -25,6 +25,8 @@ Item {
     onVisibleChanged: if (lyrics) lyrics.wanted = showLyrics && visible
     Component.onDestruction: if (lyrics) lyrics.wanted = false
     property color accentTint: palette.accent
+    property bool meterRunning: true
+    property real meterLevel: -1
     readonly property bool playing: player !== null && player.playbackStatus === L.Status.Playing
     readonly property string appIcon: player ? player.iconName || player.desktopEntry || "" : ""
     readonly property color dim: Qt.rgba(palette.windowText.r, palette.windowText.g, palette.windowText.b, 0.62)
@@ -135,6 +137,14 @@ Item {
                     color: music.dim
                     font.pixelSize: 14
                     elide: Text.ElideRight
+                }
+                Bars {
+                    objectName: "expandedMusicMeter"
+                    visible: Qt.platform.os === "windows"
+                    running: visible && music.playing && music.meterRunning
+                    level: music.meterLevel
+                    color: music.tint
+                    smoothMeter: true
                 }
                 // With more than one player open, pick which one the island follows.
                 Row {

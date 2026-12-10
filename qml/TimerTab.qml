@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Controls as QQC
+import QtQuick.Layouts
 import "logic.js" as L
 
 Item {
@@ -6,11 +8,13 @@ Item {
 
     property var timer
     property int setMinutes: 25
+    readonly property bool windows: Qt.platform.os === "windows"
     readonly property bool active: timer.running || timer.paused
     readonly property real leftMs: timer.paused ? timer.pausedRemainingMs : timer.remainingMs
     readonly property string clock: active ? L.countdownText(leftMs) : setMinutes + ":00"
 
     Column {
+        visible: !tab.windows
         anchors.horizontalCenter: parent.horizontalCenter
         y: 14
         spacing: 0
@@ -135,6 +139,91 @@ Item {
                 text: "Skip"
                 toolTip: "End this phase and start the next"
                 onClicked: tab.timer.skipPhase()
+            }
+        }
+    }
+
+    Loader {
+        active: tab.windows
+        anchors.fill: parent
+        sourceComponent: QQC.ScrollView {
+            id: scroll
+            clip: true
+            contentWidth: availableWidth
+            ColumnLayout {
+                id: controls
+                width: scroll.availableWidth
+                spacing: 10
+                property int seconds: hours.value * 3600 + minutes.value * 60 + secondsInput.value
+                function loadDuration(value) {
+                    hours.value = Math.min(99, Math.floor(value / 3600))
+                    minutes.value = Math.floor(value / 60) % 60
+                    secondsInput.value = value % 60
+                }
+
+                QQC.Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: tab.active ? L.countdownText(tab.leftMs) : L.countdownText(controls.seconds * 1000)
+                    font.pixelSize: Math.min(68, controls.width / 5)
+                    font.weight: Font.Light
+                    font.features: { "tnum": 1 }
+                }
+                QQC.Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    color: palette.placeholderText
+                    text: tab.timer.pomodoro ? (tab.timer.phase === "work" ? qsTr("Focus") : qsTr("Break"))
+                          : tab.timer.paused ? qsTr("Paused") : tab.timer.running ? qsTr("Running") : qsTr("Set a duration")
+                }
+                GridLayout {
+                    columns: 3
+                    Layout.alignment: Qt.AlignHCenter
+                    columnSpacing: 8
+                    QQC.Label { text: qsTr("Hours") }
+                    QQC.Label { text: qsTr("Minutes") }
+                    QQC.Label { text: qsTr("Seconds") }
+                    QQC.SpinBox { id: hours; objectName: "customHours"; to: 99; editable: true; live: true; Accessible.name: qsTr("Hours") }
+                    QQC.SpinBox { id: minutes; objectName: "customMinutes"; to: 59; value: 25; editable: true; live: true; Accessible.name: qsTr("Minutes") }
+                    QQC.SpinBox { id: secondsInput; objectName: "customSeconds"; to: 3599; editable: true; live: true; Accessible.name: qsTr("Seconds") }
+                }
+                Flow {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: Math.min(controls.width, 520)
+                    spacing: 8
+                    PillButton {
+                        objectName: "customTimerApply"
+                        primary: true
+                        enabled: controls.seconds > 0
+                        text: tab.active ? qsTr("Apply duration") : qsTr("Start")
+                        onClicked: tab.timer.setSeconds(controls.seconds)
+                    }
+                    PillButton {
+                        visible: tab.active
+                        text: tab.timer.running ? qsTr("Pause") : qsTr("Resume")
+                        onClicked: tab.timer.running ? tab.timer.pause() : tab.timer.resume()
+                    }
+                    PillButton {
+                        visible: tab.active
+                        text: qsTr("Use remaining time")
+                        onClicked: controls.loadDuration(Math.ceil(tab.leftMs / 1000))
+                    }
+                    PillButton { visible: tab.active; text: qsTr("Reset"); onClicked: tab.timer.reset() }
+                    PillButton { visible: !tab.active; text: qsTr("Pomodoro"); onClicked: tab.timer.startPomodoro() }
+                    PillButton { visible: tab.timer.pomodoro; text: qsTr("Skip phase"); onClicked: tab.timer.skipPhase() }
+                }
+                Flow {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredWidth: Math.min(controls.width, 520)
+                    spacing: 6
+                    Repeater {
+                        model: [1, 3, 5, 10, 15, 25, 45, 60]
+                        PillButton {
+                            required property int modelData
+                            text: qsTr("%1 min").arg(modelData)
+                            checked: controls.seconds === modelData * 60
+                            onClicked: controls.loadDuration(modelData * 60)
+                        }
+                    }
+                }
             }
         }
     }

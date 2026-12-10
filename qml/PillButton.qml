@@ -7,6 +7,7 @@ QQC.Button {
     property bool primary: false
     property bool quiet: false
     property bool reducedMotion: false
+    property bool alignContentLeft: false
     flat: false
     hoverEnabled: true
     implicitHeight: Math.max(30, implicitContentHeight + 10)
@@ -25,7 +26,9 @@ QQC.Button {
         implicitHeight: labelRow.implicitHeight
         Row {
             id: labelRow
-            anchors.centerIn: parent
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.horizontalCenter: button.alignContentLeft ? undefined : parent.horizontalCenter
+            anchors.left: button.alignContentLeft ? parent.left : undefined
             spacing: 6
             Kirigami.Icon {
                 anchors.verticalCenter: parent.verticalCenter

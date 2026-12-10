@@ -58,6 +58,15 @@ TestCase {
         compare(input.text, "860")
     }
 
+    function test_windowsNavigationCoversEveryPage() {
+        if (Qt.platform.os !== "windows")
+            skip("Windows navigation")
+        const { win } = make()
+        compare(win.windowsNavigation.filter(entry => typeof entry === "number"),
+                [0, 6, 7, 1, 9, 2, 3, 4, 5, 10, 8, 11])
+        compare(new Set(win.windowsIcons).size, win.pages.length)
+    }
+
     function test_character_gallery_selects_roster() {
         const { prefs, win } = make()
         win.page = win.pages.findIndex(page => page.label === "Character")

@@ -11,6 +11,8 @@ Window {
     readonly property var updater: windowsBackend ? tabletkaUpdater : AppUpdater
     readonly property var searchService: windowsBackend ? tabletkaSearch : null
     property string nativeShortcutStatus: ""
+    property bool nativeRecoveryAvailable: true
+    readonly property int nativeVisibilityMode: smart.current.mode
     property bool startupProbe: false
     property bool sessionLocked: false
     property bool trayShown: true
@@ -106,7 +108,9 @@ Window {
 
     SoundSource {
         id: soundSource
-        monitorOutput: (!root.windowsBackend || root.visible) && !smart.hidden && island.characterWantsLevel
+        monitorOutput: (!root.windowsBackend || root.visible) && !smart.hidden
+            && (island.characterWantsLevel || root.windowsBackend && island.playing
+                && (island.musicSummary || island.open) && !island.character?.reducedMotion)
     }
 
     AudioSpectrum {
@@ -188,7 +192,8 @@ Window {
     Connections {
         target: fullScreen
         function onSwitched() {
-            if (!island.interactionHeld && !island.hardwareOperationPending)
+            if (!island.interactionHeld && !island.hardwareOperationPending
+                    && (!root.windowsBackend || (!island.settingsOpen && !island.searchOpen && !island.hovered)))
                 island.open = false
         }
     }
@@ -247,6 +252,8 @@ Window {
         playing: island.playing
         locked: root.sessionLocked
         wayland: root.windowsBackend
+        windows: root.windowsBackend
+        recoveryAvailable: root.nativeRecoveryAvailable
         reservationFailed: root.reservationFailed
         onOpenSettings: smartPage => island.showSettings(smartPage ? 9 : 0)
         onDismissPanel: island.open = false
@@ -257,6 +264,31 @@ Window {
         }
     }
     function desktopCommand(action) {
+        if (windowsBackend) {
+            if (action.startsWith("visibility-")) {
+                trayShown = true
+                smart.selectMode(Number(action.slice(11)))
+                return
+            }
+            if (action === "visibilityReset") {
+                trayShown = true
+                smart.selectMode(0)
+                smart.recover()
+                return
+            }
+            if (action === "hide") {
+                island.open = false
+                trayShown = false
+                return
+            }
+            if (action === "recover" || (action === "search" && (smart.passthrough || !trayShown || smart.hidden))) {
+                trayShown = true
+                smart.recover()
+                return
+            }
+            if (action === "settings" && !sessionLocked)
+                smart.recover()
+        }
         if (action === "search") {
             toggleSearch()
             return
@@ -266,6 +298,17 @@ Window {
             island.showSettings(9)
         else
             smart.command(action)
+    }
+
+    function previewWindowsSurface(surface) {
+        if (!windowsBackend || !startupProbe)
+            return
+        smart.recover()
+        island.openedByKeyboard = true
+        if (surface === "timer")
+            island.openSearchTool("timer")
+        else if (["networks", "devices", "sound"].includes(surface))
+            island.openWindowsQuickDetail(surface)
     }
 
     PanelShortcut {
@@ -478,7 +521,7 @@ Window {
         x: root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.width - width, root.islandPlacement.x)) : (root.width - width) / 2
         y: root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.height - height, root.islandPlacement.y))
                            : root.classicGap + root.reservedTop
-        opacity: smart.hidden ? 0 : smart.passthrough ? Math.max(15, Math.min(100, smart.prefs.clickOpacity)) / 100 : 1
+        opacity: smart.hidden ? 0 : smart.dimmed ? 0.35 : smart.passthrough ? Math.max(15, Math.min(100, smart.prefs.clickOpacity)) / 100 : 1
         visible: opacity > 0
         Behavior on opacity {
             enabled: smart.prefs.smooth && !smart.target.browserUnsafe && !prefs.character.reducedMotion

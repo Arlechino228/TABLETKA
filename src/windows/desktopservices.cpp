@@ -34,8 +34,12 @@ void InputRegion::setPassthrough(QWindow *window, bool enabled)
     const auto hwnd = reinterpret_cast<HWND>(window->winId());
     const auto old = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     const auto flags = enabled ? old | WS_EX_TRANSPARENT : old & ~WS_EX_TRANSPARENT;
-    if (old != flags)
+    if (old != flags) {
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, flags);
+        if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) == (flags & WS_EX_TRANSPARENT))
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+    }
 }
 
 bool InputRegion::reserve(QWindow *window, int height)
@@ -163,7 +167,10 @@ void Notifier::timerDone(const QString &title, const QString &body)
 
 FullScreenWatcher::FullScreenWatcher(QObject *parent) : QObject(parent)
 {
-    connect(this, &FullScreenWatcher::screenNameChanged, this, &FullScreenWatcher::activeChanged);
+    connect(this, &FullScreenWatcher::screenNameChanged, this, [this] {
+        refreshForeground();
+        Q_EMIT activeChanged();
+    });
     for (const DWORD event : {EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_LOCATIONCHANGE,
                               EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND}) {
         if (const auto hook = SetWinEventHook(event, event, nullptr, windowChanged, 0, 0,
@@ -173,6 +180,9 @@ FullScreenWatcher::FullScreenWatcher(QObject *parent) : QObject(parent)
         }
     }
     QTimer::singleShot(0, this, &FullScreenWatcher::refreshForeground);
+    auto *foregroundPoll = new QTimer(this);
+    connect(foregroundPoll, &QTimer::timeout, this, &FullScreenWatcher::refreshForeground);
+    foregroundPoll->start(750);
     m_cursorTimer.setInterval(33);
     connect(&m_cursorTimer, &QTimer::timeout, this, [this] {
         const auto cursor = QCursor::pos();
@@ -200,7 +210,7 @@ bool FullScreenWatcher::active() const
 
 void FullScreenWatcher::refreshForeground()
 {
-    QVariantMap next{{"ready", !m_hooks.isEmpty()}};
+    QVariantMap next{{"ready", true}};
     const auto foreground = GetForegroundWindow();
     DWORD pid = 0;
     GetWindowThreadProcessId(foreground, &pid);
@@ -209,13 +219,35 @@ void FullScreenWatcher::refreshForeground()
     MONITORINFOEXW monitor{};
     monitor.cbSize = sizeof(monitor);
     RECT frame{};
-    if (foreground && !IsIconic(foreground) && foreground != GetShellWindow()
+    DWORD cloaked = 0;
+    wchar_t windowClass[64]{};
+    if (foreground)
+        GetClassNameW(foreground, windowClass, int(std::size(windowClass)));
+    if (foreground)
+        DwmGetWindowAttribute(foreground, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+    if (foreground && IsWindowVisible(foreground) && !IsIconic(foreground) && !cloaked
+        && foreground != GetShellWindow() && wcscmp(windowClass, L"WorkerW") != 0
+        && wcscmp(windowClass, L"Progman") != 0 && wcscmp(windowClass, L"Shell_TrayWnd") != 0
         && GetMonitorInfoW(MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST), &monitor)
         && (SUCCEEDED(DwmGetWindowAttribute(foreground, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame)))
             || GetWindowRect(foreground, &frame))) {
+        const auto screens = QGuiApplication::screens();
+        const auto target = std::find_if(screens.cbegin(), screens.cend(), [&](QScreen *screen) {
+            return screen->name() == m_screenName;
+        });
+        if (target != screens.cend()) {
+            const auto origin = (*target)->geometry().topLeft();
+            MONITORINFOEXW targetMonitor{};
+            targetMonitor.cbSize = sizeof(targetMonitor);
+            RECT overlap{};
+            const auto handle = MonitorFromPoint(POINT{origin.x(), origin.y()}, MONITOR_DEFAULTTONULL);
+            if (handle && GetMonitorInfoW(handle, &targetMonitor)
+                && targetMonitor.rcMonitor.left == origin.x() && targetMonitor.rcMonitor.top == origin.y()
+                && IntersectRect(&overlap, &frame, &targetMonitor.rcMonitor))
+                monitor = targetMonitor;
+        }
         const auto deviceName = QString::fromWCharArray(monitor.szDevice);
         const QPoint nativeOrigin(monitor.rcMonitor.left, monitor.rcMonitor.top);
-        const auto screens = QGuiApplication::screens();
         // Qt may report the EDID name while Win32 reports the display device name.
         // On Windows Qt scales the screen size while retaining its native origin.
         const auto found = std::find_if(screens.cbegin(), screens.cend(), [&](QScreen *screen) {

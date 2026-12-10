@@ -138,22 +138,22 @@ void WindowsPlayer::updateMetadata()
                                 album = text(media.AlbumTitle())](WindowsPlayer *player) {
                     if (revision != player->m_revision)
                         return;
-                    if (title != player->m_track || artist != player->m_artist) {
+                    const bool trackChanged = title != player->m_track;
+                    const bool artistChanged = artist != player->m_artist;
+                    const bool albumChanged = album != player->m_album;
+                    player->m_track = title;
+                    player->m_artist = artist;
+                    player->m_album = album;
+                    if ((trackChanged || artistChanged || albumChanged) && !player->m_artUrl.isEmpty()) {
                         player->m_artUrl.clear();
                         Q_EMIT player->artUrlChanged();
                     }
-                    if (title != player->m_track) {
-                        player->m_track = title;
+                    if (trackChanged)
                         Q_EMIT player->trackChanged();
-                    }
-                    if (artist != player->m_artist) {
-                        player->m_artist = artist;
+                    if (artistChanged)
                         Q_EMIT player->artistChanged();
-                    }
-                    if (album != player->m_album) {
-                        player->m_album = album;
+                    if (albumChanged)
                         Q_EMIT player->metadataChanged();
-                    }
                 });
                 readCover(media.Thumbnail(), [dispatch, revision](QString url) {
                     dispatch->post([revision, url = std::move(url)](WindowsPlayer *player) {

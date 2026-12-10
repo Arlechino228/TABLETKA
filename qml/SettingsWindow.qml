@@ -11,6 +11,12 @@ FocusScope {
     id: win
 
     required property var prefs
+    property bool lightTheme: prefs.style.theme === "light"
+    readonly property bool windows: Qt.platform.os === "windows"
+    readonly property bool lightControls: windows && lightTheme
+    readonly property color surface: lightControls ? "#f5f6f9" : "#09090a"
+    readonly property color cardSurface: lightControls ? "#ffffff" : "#18181b"
+    readonly property color foregroundInk: lightControls ? "#202126" : "#f4f4f6"
     property var calendar: null
     // The AppConfig singleton; passed in so the window also loads without the C++ module (tests).
     property var appConfig: null
@@ -36,16 +42,16 @@ FocusScope {
 
     Kirigami.Theme.inherit: false
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
-    Kirigami.Theme.backgroundColor: "#121214"
-    Kirigami.Theme.textColor: "#f4f4f6"
+    Kirigami.Theme.backgroundColor: lightControls ? cardSurface : "#121214"
+    Kirigami.Theme.textColor: win.foregroundInk
     Kirigami.Theme.highlightColor: prefs.style.accent
-    palette.window: "#080809"
-    palette.windowText: "#f4f4f6"
-    palette.text: "#f4f4f6"
-    palette.base: "#232326"
-    palette.alternateBase: "#303034"
-    palette.button: "#252528"
-    palette.buttonText: "#f4f4f6"
+    palette.window: lightControls ? surface : "#080809"
+    palette.windowText: win.foregroundInk
+    palette.text: win.foregroundInk
+    palette.base: lightControls ? "#eef0f4" : "#232326"
+    palette.alternateBase: lightControls ? "#dfe5ef" : "#303034"
+    palette.button: lightControls ? "#e5e9f1" : "#252528"
+    palette.buttonText: win.foregroundInk
     palette.accent: prefs.style.accent
     palette.highlight: prefs.style.accent
 
@@ -127,10 +133,19 @@ FocusScope {
             { label: qsTr("Updates"), shortLabel: "Up", icon: "system-software-update" }
     ]
 
+    readonly property var windowsNavigation: [
+        qsTr("Personalization"), 0, 6, 7,
+        qsTr("Interaction"), 1, 9, 2, 3,
+        qsTr("Services"), 4, 5, 10,
+        qsTr("System"), 8, 11
+    ]
+    readonly property var windowsIcons: ["appearance", "behaviour", "alerts", "idle", "calendar",
+        "weather", "character", "effects", "general", "smart", "search", "updates"]
+
     Rectangle {
         id: shell
         anchors.fill: parent
-        color: "#09090a"
+        color: win.surface
         radius: 16
         clip: true
 
@@ -144,7 +159,8 @@ FocusScope {
                 PillButton {
                     objectName: "settingsBack"
                     text: qsTr("Back")
-                    icon.name: "go-previous"
+                    icon.name: win.windows ? "" : "go-previous"
+                    icon.source: win.windows ? "qrc:/windows-icons/back.svg" : ""
                     onClicked: win.backRequested()
                 }
                 QQC.Label {
@@ -161,7 +177,7 @@ FocusScope {
                     text: win.query
                     background: Rectangle {
                         radius: height / 2
-                        color: "#222225"
+                        color: win.lightControls ? win.palette.base : "#222225"
                         border.width: search.activeFocus ? 1 : 0
                         border.color: win.prefs.style.accent
                     }
@@ -178,11 +194,12 @@ FocusScope {
 
                 Rectangle {
                     Layout.fillHeight: true
-                    Layout.preferredWidth: shell.width < 530 ? 42 : 124
-                    color: "#171719"
+                    Layout.preferredWidth: shell.width < 530 ? 42 : win.windows ? 154 : 124
+                    color: win.lightControls ? win.cardSurface : "#171719"
                     radius: 12
                     Column {
                         id: nav
+                        visible: !win.windows
                         anchors.fill: parent
                         anchors.margins: 4
                         spacing: 2
@@ -204,12 +221,59 @@ FocusScope {
                             }
                         }
                     }
+                    QQC.ScrollView {
+                        anchors.fill: parent
+                        anchors.margins: 4
+                        visible: win.windows
+                        clip: true
+                        contentWidth: availableWidth
+                        Column {
+                            width: parent.width
+                            spacing: 2
+                            Repeater {
+                                model: win.windowsNavigation
+                                delegate: Item {
+                                    id: entry
+                                    required property var modelData
+                                    readonly property bool heading: typeof modelData === "string"
+                                    readonly property var category: heading ? null : win.pages[modelData]
+                                    width: parent.width
+                                    height: heading ? (width > 70 ? 21 : 6) : 29
+                                    QQC.Label {
+                                        visible: entry.heading && entry.width > 70
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 8
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: entry.heading ? entry.modelData : ""
+                                        color: win.palette.placeholderText
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                    }
+                                    PillButton {
+                                        visible: !entry.heading
+                                        anchors.fill: parent
+                                        text: width > 70 ? entry.category?.label ?? "" : ""
+                                        Accessible.name: entry.category?.label ?? ""
+                                        QQC.ToolTip.visible: hovered && width <= 70
+                                        QQC.ToolTip.text: Accessible.name
+                                        icon.source: entry.heading ? "" : "qrc:/windows-icons/" + win.windowsIcons[entry.modelData] + ".svg"
+                                        icon.width: 20
+                                        icon.height: 20
+                                        alignContentLeft: width > 70
+                                        checked: win.page === entry.modelData && win.query.trim().length < 2
+                                        quiet: true
+                                        onClicked: { win.query = ""; win.page = entry.modelData }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    color: "#18181b"
+                    color: win.cardSurface
                     radius: 12
                     clip: true
 
@@ -946,7 +1010,8 @@ FocusScope {
                         }
                         PillButton {
                             text: "Change…"
-                            icon.name: "document-open"
+                            icon.name: win.windows ? "" : "document-open"
+                            icon.source: win.windows ? "qrc:/windows-icons/folder.svg" : ""
                             onClicked: fileBrowser.visible = !fileBrowser.visible
                         }
                     }
@@ -977,7 +1042,8 @@ FocusScope {
                         RowLayout {
                             PillButton {
                                 text: qsTr("Up")
-                                icon.name: "go-up"
+                                icon.name: win.windows ? "" : "go-up"
+                                icon.source: win.windows ? "qrc:/windows-icons/up.svg" : ""
                                 enabled: String(animationFiles.parentFolder) !== ""
                                 onClicked: animationFiles.folder = animationFiles.parentFolder
                             }
@@ -999,7 +1065,8 @@ FocusScope {
                                 required property bool fileIsDir
                                 width: ListView.view.width - 8
                                 text: fileName
-                                icon.name: fileIsDir ? "folder" : "image-x-generic"
+                                icon.name: win.windows ? "" : fileIsDir ? "folder" : "image-x-generic"
+                                icon.source: win.windows ? (fileIsDir ? "qrc:/windows-icons/folder.svg" : "qrc:/windows-icons/image.svg") : ""
                                 onClicked: {
                                     if (fileIsDir)
                                         animationFiles.folder = fileUrl
@@ -1060,7 +1127,8 @@ FocusScope {
                                     onToggled: win.prefs.calendar.disabled = win.toggled(win.disabledUrls, modelData, !checked)
                                 }
                                 QQC.ToolButton {
-                                    icon.name: "edit-delete-remove"
+                                    icon.name: win.windows ? "" : "edit-delete-remove"
+                                    icon.source: win.windows ? "qrc:/windows-icons/trash.svg" : ""
                                     text: "Remove"
                                     display: QQC.AbstractButton.IconOnly
                                     QQC.ToolTip.text: text
@@ -1104,7 +1172,8 @@ FocusScope {
                         visible: win.calendar !== null && win.calendarUrls.length > 0
                         PillButton {
                             text: "Refresh now"
-                            icon.name: "view-refresh"
+                            icon.name: win.windows ? "" : "view-refresh"
+                            icon.source: win.windows ? "qrc:/windows-icons/updates.svg" : ""
                             onClicked: win.calendar.refresh()
                         }
                         QQC.Label {
@@ -1449,12 +1518,14 @@ FocusScope {
                         objectName: "tourAgain"
                         Kirigami.FormData.label: "Getting started:"
                         text: "Show the tour again"
-                        icon.name: "help-hint"
+                        icon.name: win.windows ? "" : "help-hint"
+                        icon.source: win.windows ? "qrc:/windows-icons/help.svg" : ""
                         onClicked: win.tourRequested()
                     }
                     PillButton {
                         text: "Reset to defaults"
-                        icon.name: "edit-reset"
+                        icon.name: win.windows ? "" : "edit-reset"
+                        icon.source: win.windows ? "qrc:/windows-icons/updates.svg" : ""
                         onClicked: win.prefs.reset()
                     }
                     QQC.Label {

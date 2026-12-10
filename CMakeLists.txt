@@ -3,7 +3,11 @@ project(dynamic-island LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(TABLETKA_VERSION "1.1.0-dev.2" CACHE STRING "TABLETKA Semantic Version")
+if(WIN32)
+    set(TABLETKA_VERSION "1.2.0-dev.5" CACHE STRING "TABLETKA Semantic Version")
+else()
+    set(TABLETKA_VERSION "1.1.0-dev.2" CACHE STRING "TABLETKA Semantic Version")
+endif()
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/data/update-public-key.hex" tabletka_release_key LIMIT_COUNT 1)
 set(TABLETKA_UPDATE_PUBLIC_KEY "${tabletka_release_key}" CACHE STRING "Raw Ed25519 public key as 64 hex digits")
 if(TABLETKA_UPDATE_PUBLIC_KEY)
@@ -133,6 +137,7 @@ elseif(WIN32)
         src/windows/instancebroker.cpp src/windows/instancebroker.h
         src/windows/desktopservices.h src/windows/desktopservices.cpp
         src/windows/power.cpp
+        src/windows/connectivity.cpp
         src/windows/windowshardwarecontrol.h src/windows/windowshardwarecontrol.cpp
         src/windows/asushardware.h src/windows/asushardware.cpp
         src/windows/mediaservices.h src/windows/mediaservices.cpp
@@ -140,7 +145,7 @@ elseif(WIN32)
         src/audiospectrum.h src/windows/audiospectrum.cpp
         src/windows/systemservices.h
     )
-    set(tabletka_platform_libraries KF6::Kirigami KF6::IconThemes PowrProf User32 Gdi32 Dwmapi Shell32 Ole32 Uuid WindowsApp Wtsapi32 Advapi32 OleAut32 Wbemuuid)
+    set(tabletka_platform_libraries KF6::Kirigami KF6::IconThemes PowrProf User32 Gdi32 Dwmapi Shell32 Ole32 Uuid WindowsApp Wtsapi32 Advapi32 OleAut32 Wbemuuid Wlanapi Setupapi)
     # The source tree also contains Plasma-only QML files for the Linux build.
     set(tabletka_qml_options NO_IMPORT_SCAN)
 else()
@@ -156,6 +161,15 @@ if(WIN32)
     target_compile_features(dynamic-island PRIVATE cxx_std_20)
     qt_add_resources(dynamic-island "windows_icon" PREFIX "/" BASE packaging/windows
         FILES packaging/windows/tabletka.ico)
+    qt_add_resources(dynamic-island "windows_control_icons" PREFIX "/windows-icons" BASE qml/icons
+        FILES qml/icons/appearance.svg qml/icons/character.svg qml/icons/effects.svg
+              qml/icons/behaviour.svg qml/icons/smart.svg qml/icons/alerts.svg qml/icons/idle.svg
+              qml/icons/calendar.svg qml/icons/weather.svg qml/icons/search.svg
+              qml/icons/general.svg qml/icons/updates.svg qml/icons/battery.svg
+              qml/icons/wifi.svg qml/icons/bluetooth.svg qml/icons/sound.svg
+              qml/icons/power.svg qml/icons/lock.svg qml/icons/logout.svg
+              qml/icons/back.svg qml/icons/folder.svg qml/icons/up.svg qml/icons/image.svg
+              qml/icons/trash.svg qml/icons/help.svg)
     target_compile_definitions(dynamic-island PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MSVC)
         target_compile_options(dynamic-island PRIVATE /utf-8 /bigobj)
@@ -266,7 +280,7 @@ if(WIN32)
         set_property(TARGET ${test_target} PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
     endforeach()
     find_program(QMLTESTRUNNER qmltestrunner HINTS ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS} REQUIRED)
-    foreach(suite IN ITEMS logic mixer pixelcat prefs settings weather smartbehavior searchpanel windowshardwarepanel)
+    foreach(suite IN ITEMS logic mixer pixelcat prefs settings weather smartbehavior searchpanel windowshardwarepanel windowspowerpanel windowsquickpanels)
         add_test(NAME qml_${suite} COMMAND ${QMLTESTRUNNER} -input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/tst_${suite}.qml")
         set_tests_properties(qml_${suite} PROPERTIES ENVIRONMENT

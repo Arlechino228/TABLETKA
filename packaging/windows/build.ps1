@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$CraftRoot,
     [Parameter(Mandatory)][string]$InnoCompiler,
-    [string]$Version = '1.1.0-dev.2',
+    [string]$Version = '1.2.0-dev.5',
     [string]$UpdatePublicKey,
     [string]$OutputDirectory = 'dist/windows'
 )

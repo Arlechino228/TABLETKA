@@ -10,12 +10,12 @@ on:
       version:
         description: Build version without v
         type: string
-        default: '1.2.0-dev.3'
+        default: '1.2.0-dev.5'
   workflow_call:
     inputs:
       version:
         type: string
-        default: '1.2.0-dev.3'
+        default: '1.2.0-dev.5'
 
 permissions:
   contents: read
@@ -51,7 +51,7 @@ jobs:
           exit $installer.ExitCode
       - name: Build, test and package
         env:
-          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.2.0-dev.3' }}
+          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.2.0-dev.5' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $vswhere = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft Visual Studio\Installer\vswhere.exe"

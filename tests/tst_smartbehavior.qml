@@ -48,6 +48,21 @@ TestCase {
         verify(decide({ mode: 1 }, window, { outputArea, classicGap: 16 }).hidden)
     }
 
+    function test_windowsOverlapRecoveryAndDimming() {
+        const window = Object.assign({}, browser, {
+            maximized: false, geometry: Qt.rect(-1680, 28, 1400, 800)
+        })
+        const settings = { mode: 1 }
+        verify(decide(settings, window, { windows: true }).hidden)
+        const dimmed = decide(settings, window, { windows: true, dimOnOverlap: true })
+        verify(dimmed.dimmed)
+        verify(!dimmed.hidden)
+        const fullscreen = Object.assign({}, browser, { fullscreen: true })
+        verify(!decide(settings, fullscreen, { windows: true, reveal: true }).hidden)
+        verify(!decide(settings, Object.assign({}, fullscreen, { output: "other" }), { windows: true }).hidden)
+        verify(!decide(settings, desktop, { windows: true }).hidden)
+    }
+
     function test_noBrowserOverlap() {
         const window = Object.assign({}, browser, {
             geometry: Qt.rect(-1520, 28, 1400, 828), maximized: false
@@ -175,6 +190,28 @@ TestCase {
         model.searchOpen = false
         tryVerify(() => model.current.mode === 4)
         verify(model.hidden)
+    }
+
+    function test_windowsRecoveryRestoresNativeInputIntent() {
+        const model = createTemporaryObject(controller, this, { windows: true })
+        model.selectMode(3)
+        tryCompare(model, "passthrough", true)
+        model.settingsOpen = true
+        verify(!model.passthrough)
+        model.settingsOpen = false
+        verify(model.passthrough)
+        model.recoveryAvailable = false
+        verify(!model.passthrough)
+        model.recoveryAvailable = true
+        model.recover()
+        verify(!model.passthrough)
+        model.selectMode(3)
+        verify(model.passthrough)
+        model.command("toggle")
+        verify(model.hidden)
+        model.recover()
+        verify(!model.hidden)
+        verify(!model.passthrough)
     }
 
     function test_fallbackAndPlayback() {

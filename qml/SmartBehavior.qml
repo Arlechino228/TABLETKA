@@ -21,6 +21,8 @@ Item {
     required property bool locked
     required property bool wayland
     property bool reservationFailed: false
+    property bool windows: false
+    property bool recoveryAvailable: true
 
     signal openSettings(bool smartPage)
     signal dismissPanel()
@@ -47,14 +49,16 @@ Item {
     readonly property bool hidden: !!target.protected || (!searchOpen && (!!target.browserUnsafe || current.hidden))
     readonly property bool adaptive: current.mode === 4 || previewing
     readonly property bool mini: !settingsOpen && (miniOverride || !!current.mini)
-    readonly property bool passthrough: current.mode === 3 && !interactionOverride && !settingsOpen && !searchOpen
+    readonly property bool passthrough: current.mode === 3 && recoveryAvailable && !interactionOverride && !settingsOpen && !searchOpen
+    readonly property bool dimmed: !!current.dimmed && !interacting && !reveal
     readonly property int exclusiveZone: current.mode === 2 && !hidden && wayland
                                          ? Math.max(20, Math.min(100, preferences.reservedHeight)) : 0
     readonly property bool reveal: revealTimer.running || settingsOpen
     readonly property var target: S.decide(snapshot(), foreground, output, area, naturalWidth, naturalHeight,
                                            current.position, {
         settings: settingsOpen, reveal: reveal && !previewing, locked: locked,
-        manualHide: manualHide, playing: playing, outputArea: outputArea, classicGap: classicGap
+        manualHide: manualHide, playing: playing, outputArea: outputArea, classicGap: classicGap,
+        windows: windows, dimOnOverlap: preferences.dimOnOverlap
     })
 
     Settings {
@@ -75,6 +79,7 @@ Item {
         property int clickOpacity: S.defaults.clickOpacity
         property int hideDelay: S.defaults.hideDelay
         property int showDelay: S.defaults.showDelay
+        property bool dimOnOverlap: false
         property bool resize: S.defaults.resize
         property bool mini: S.defaults.mini
         property bool browsers: S.defaults.browsers
@@ -87,6 +92,26 @@ Item {
         property bool smooth: S.defaults.smooth
         property bool preventMove: S.defaults.preventMove
         property string rulesJson: S.defaults.rulesJson
+    }
+
+    function selectMode(mode) {
+        if (!Number.isInteger(mode) || mode < 0 || mode >= modes.length)
+            return
+        manualHide = false
+        interactionOverride = false
+        previewing = false
+        previewTimer.stop()
+        revealTimer.stop()
+        preferences.mode = mode
+        schedule()
+    }
+
+    function recover() {
+        manualHide = false
+        interactionOverride = true
+        revealTimer.interval = 6000
+        revealTimer.restart()
+        schedule()
     }
 
     function snapshot() {
@@ -136,11 +161,12 @@ Item {
             if (previous.position !== next.position || next.width < previous.width || next.mini !== previous.mini)
                 return
         }
-        if (!force && !next.protected && next.hidden && !previous.hidden && preferences.preventMove && interacting)
+        if (!force && !next.protected && next.hidden && !previous.hidden
+                && (preferences.preventMove || (windows && next.mode === 1)) && interacting)
             return
         if (previous.mode !== next.mode || previous.position !== next.position ||
                 previous.width !== next.width || previous.height !== next.height ||
-                previous.hidden !== next.hidden || previous.mini !== next.mini)
+                previous.hidden !== next.hidden || previous.mini !== next.mini || previous.dimmed !== next.dimmed)
             current = next
     }
 

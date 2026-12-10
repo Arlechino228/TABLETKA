@@ -18,6 +18,14 @@ ColumnLayout {
     readonly property real fullVolume: 65536
     readonly property var output: sound?.defaultOutput ?? null
     readonly property var connectedWifi: wifiBackend?.networks?.find(network => network.active)
+    function radioLabel(status) {
+        switch (status) {
+        case "on": return qsTr("On")
+        case "off": return qsTr("Off")
+        case "no-adapter": return qsTr("No adapter reported")
+        default: return qsTr("Status unavailable")
+        }
+    }
     readonly property var apps: sound?.apps ?? []
     readonly property var groups: {
         const result = Object.create(null)
@@ -37,7 +45,8 @@ ColumnLayout {
         return result
     }
     readonly property var groupKeys: Object.keys(groups)
-    readonly property bool interacting: area.hovered || !!wifiBackend?.busy || !!wifi.item?.interacting || !!power.busy
+    readonly property bool interacting: (windowsPower && page !== "overview")
+                                       || area.hovered || !!wifiBackend?.busy || !!wifi.item?.interacting || !!power.busy
                                        || battery.pending !== "" || master.pressed || masterMute.pressed || wifiToggle.pressed || bluetoothToggle.pressed
                                        || mixerList.moving || appDrag.active
     spacing: 10
@@ -46,6 +55,29 @@ ColumnLayout {
         page = "overview"
         mixerOpen = false
         battery.pending = ""
+    }
+    function openDetail(detail) {
+        page = detail
+        refreshDetail()
+    }
+    property bool detailRefreshPending: false
+    function refreshDetail() {
+        const detail = page
+        detailRefreshPending = ["networks", "devices"].includes(detail) && !!status.connectionDetailsBusy
+        if (detailRefreshPending)
+            return
+        if (detail === "networks")
+            status.refreshNetworks()
+        else if (detail === "devices")
+            status.refreshDevices()
+    }
+    Connections {
+        target: panel.windowsPower ? panel.status : null
+        ignoreUnknownSignals: true
+        function onConnectionDetailsChanged() {
+            if (panel.detailRefreshPending && !panel.status.connectionDetailsBusy)
+                Qt.callLater(panel.refreshDetail)
+        }
     }
     function syncGroups() {
         for (let i = streamGroups.count - 1; i >= 0; --i) {
@@ -81,15 +113,26 @@ ColumnLayout {
         id: card
         default property alias body: bodyLayout.data
         property string title
+        property string glyph
         padding: 10
         background: Rectangle { radius: 16; color: palette.base }
         contentItem: ColumnLayout {
             spacing: 7
-            QQC.Label {
-                visible: text.length > 0
-                text: card.title
-                font.pixelSize: 14
-                font.weight: Font.DemiBold
+            RowLayout {
+                visible: card.title.length > 0
+                Kirigami.Icon {
+                    visible: panel.windowsPower && !!card.glyph
+                    Layout.preferredWidth: 18
+                    Layout.preferredHeight: 18
+                    source: visible ? "qrc:/windows-icons/" + card.glyph + ".svg" : ""
+                    isMask: true
+                    color: card.palette.windowText
+                }
+                QQC.Label {
+                    text: card.title
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                }
             }
             ColumnLayout {
                 id: bodyLayout
@@ -106,10 +149,12 @@ ColumnLayout {
         stepSize: 1
     }
 
-    RowLayout {
+    GridLayout {
         visible: panel.page === "overview"
         Layout.fillWidth: true
-        spacing: 10
+        columns: panel.windowsPower && panel.width < 630 ? 1 : 2
+        columnSpacing: 10
+        rowSpacing: 10
 
         Card {
             Layout.fillWidth: true
@@ -128,45 +173,60 @@ ColumnLayout {
         }
 
         ColumnLayout {
+            id: overviewControls
             Layout.fillWidth: true
             Layout.preferredWidth: 390
             Layout.fillHeight: true
             spacing: 10
+            QQC.Label {
+                visible: panel.windowsPower
+                text: qsTr("Connectivity")
+                font.weight: Font.DemiBold
+            }
 
             Card {
                 title: qsTr("Wi-Fi")
+                glyph: "wifi"
                 Layout.fillWidth: true
                 RowLayout {
                     Layout.fillWidth: true
                     QQC.Label {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: !panel.status.wifi ? qsTr("Off") : panel.connectedWifi?.ssid || qsTr("On")
+                        text: panel.windowsPower
+                            ? (panel.status.wifiNetwork
+                               ? panel.status.wifiNetwork + (panel.status.wifiSignal >= 0 ? " · " + panel.status.wifiSignal + "%" : "")
+                               : panel.radioLabel(panel.status.wifiStatus))
+                            : !panel.status.wifi ? qsTr("Off") : panel.connectedWifi?.ssid || qsTr("On")
                     }
                     PillButton {
                         id: wifiToggle
                         text: panel.status.wifi ? qsTr("Turn off") : qsTr("Turn on")
-                        enabled: typeof panel.status.setWifi === "function" && !panel.wifiBackend?.busy
+                        enabled: typeof panel.status.setWifi === "function" && (panel.windowsPower
+                                 ? !panel.status.radioBusy && ["on", "off"].includes(panel.status.wifiStatus)
+                                 : !panel.wifiBackend?.busy)
                         onClicked: panel.status.setWifi(!panel.status.wifi)
                     }
                     PillButton {
                         objectName: "systemAvailableNetworks"
                         text: qsTr("Networks")
-                        enabled: panel.wifiBackend !== null
-                        onClicked: panel.page = "wifi"
+                        enabled: panel.windowsPower || panel.wifiBackend !== null
+                        onClicked: panel.windowsPower ? panel.openDetail("networks") : panel.page = "wifi"
                     }
                 }
             }
 
             Card {
                 title: qsTr("Bluetooth")
+                glyph: "bluetooth"
                 Layout.fillWidth: true
                 RowLayout {
                     Layout.fillWidth: true
                     QQC.Label {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: !panel.status.bluetooth ? qsTr("Off")
+                        text: panel.windowsPower ? panel.radioLabel(panel.status.bluetoothStatus)
+                            : !panel.status.bluetooth ? qsTr("Off")
                             : panel.devices.length
                               ? panel.devices.map(device => device.name + (device.battery >= 0 ? " " + device.battery + "%" : "")).join(" · ")
                               : qsTr("On · No connected devices")
@@ -174,14 +234,32 @@ ColumnLayout {
                     PillButton {
                         id: bluetoothToggle
                         text: panel.status.bluetooth ? qsTr("Turn off") : qsTr("Turn on")
-                        enabled: typeof panel.status.setBluetooth === "function"
+                        enabled: typeof panel.status.setBluetooth === "function" && (!panel.windowsPower
+                                 || !panel.status.radioBusy && ["on", "off"].includes(panel.status.bluetoothStatus))
                         onClicked: panel.status.setBluetooth(!panel.status.bluetooth)
+                    }
+                    PillButton {
+                        visible: panel.windowsPower
+                        objectName: "systemDevices"
+                        text: qsTr("Devices")
+                        onClicked: panel.openDetail("devices")
                     }
                 }
             }
 
+            QQC.Label {
+                Layout.fillWidth: true
+                visible: panel.windowsPower && !!panel.status.radioError
+                text: visible ? panel.status.radioError : ""
+                wrapMode: Text.Wrap
+            }
+
             Card {
+                parent: panel.page === "sound" ? soundDetail : overviewControls
+                objectName: "systemSoundCard"
+                visible: panel.page === "overview" || panel.page === "sound"
                 title: qsTr("Sound")
+                glyph: "sound"
                 Layout.fillWidth: true
                 QQC.Label {
                     Layout.fillWidth: true
@@ -189,6 +267,15 @@ ColumnLayout {
                     color: palette.placeholderText
                     text: panel.output ? L.deviceLabel(panel.output.description, panel.output.ports?.[panel.output.activePortIndex]?.description || "")
                                        : qsTr("No audio output available")
+                }
+                QQC.ComboBox {
+                    visible: panel.windowsPower && count > 1
+                    Layout.fillWidth: true
+                    Accessible.name: qsTr("Audio output")
+                    model: panel.windowsPower ? panel.sound?.outputs ?? [] : []
+                    textRole: "description"
+                    currentIndex: model.findIndex(device => device === panel.output)
+                    onActivated: index => model[index].default = true
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -215,13 +302,146 @@ ColumnLayout {
                     text: panel.mixerOpen ? qsTr("Hide Volume Mixer") : qsTr("Volume Mixer")
                     onClicked: panel.mixerOpen = !panel.mixerOpen
                 }
+                PillButton {
+                    visible: panel.windowsPower && panel.page !== "sound"
+                    objectName: "systemSoundSettings"
+                    Layout.fillWidth: true
+                    text: qsTr("Sound settings")
+                    onClicked: panel.openDetail("sound")
+                }
             }
         }
     }
 
+    RowLayout {
+        visible: panel.windowsPower && ["networks", "devices", "sound"].includes(panel.page)
+        Layout.fillWidth: true
+        PillButton {
+            objectName: "systemDetailBack"
+            text: qsTr("Back")
+            icon.source: "qrc:/windows-icons/back.svg"
+            onClicked: panel.page = "overview"
+        }
+        QQC.Label {
+            Layout.fillWidth: true
+            text: panel.page === "networks" ? qsTr("Wi-Fi networks")
+                  : panel.page === "devices" ? qsTr("Connected devices") : qsTr("Sound settings")
+            font.weight: Font.DemiBold
+        }
+        PillButton {
+            visible: panel.page !== "sound"
+            text: qsTr("Refresh")
+            enabled: !panel.status.connectionDetailsBusy
+            onClicked: panel.page === "networks" ? panel.status.refreshNetworks(true) : panel.status.refreshDevices()
+        }
+    }
+
+    Card {
+        visible: panel.windowsPower && panel.page === "networks"
+        Layout.fillWidth: true
+        QQC.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: panel.status.wifiNetwork ? qsTr("Connected to %1").arg(panel.status.wifiNetwork)
+                                           : panel.radioLabel(panel.status.wifiStatus)
+        }
+        QQC.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: text.length > 0
+            text: panel.status.connectionDetailsError || (panel.status.connectionDetailsBusy ? qsTr("Checking networks…")
+                 : !panel.status.availableNetworks?.length ? qsTr("No Wi-Fi networks reported.") : "")
+        }
+        Repeater {
+            model: panel.windowsPower && panel.page === "networks" ? panel.status.availableNetworks : []
+            delegate: RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                QQC.Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: parent.modelData.name
+                }
+                QQC.Label { text: parent.modelData.quality + "%" }
+                PillButton {
+                    visible: parent.modelData.connected || !!parent.modelData.profile && parent.modelData.connectable
+                    text: parent.modelData.connected ? qsTr("Disconnect") : qsTr("Connect")
+                    enabled: !panel.status.connectionDetailsBusy
+                    onClicked: panel.status.changeNetwork(parent.modelData.adapter, parent.modelData.profile, parent.modelData.connected)
+                }
+                QQC.Label {
+                    visible: !parent.modelData.connected && !parent.modelData.profile
+                    text: qsTr("No saved profile")
+                    color: palette.placeholderText
+                }
+            }
+        }
+    }
+
+    Card {
+        visible: panel.windowsPower && panel.page === "devices"
+        Layout.fillWidth: true
+        title: qsTr("Paired Bluetooth devices")
+        glyph: "bluetooth"
+        QQC.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            visible: text.length > 0
+            text: panel.status.connectionDetailsError || (panel.status.connectionDetailsBusy ? qsTr("Checking devices…")
+                  : !panel.status.pairedDevices?.length ? qsTr("No paired Bluetooth devices reported.") : "")
+        }
+        Repeater {
+            model: panel.windowsPower && panel.page === "devices" ? panel.status.pairedDevices : []
+            delegate: RowLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                QQC.Label { Layout.fillWidth: true; elide: Text.ElideRight; text: parent.modelData.name }
+                QQC.Label { text: parent.modelData.connected === true ? qsTr("Connected") : qsTr("Paired") }
+            }
+        }
+    }
+
+    Card {
+        visible: panel.windowsPower && panel.page === "devices"
+        Layout.fillWidth: true
+        title: qsTr("Audio outputs")
+        glyph: "sound"
+        QQC.Label {
+            visible: !panel.sound?.outputs?.length
+            text: qsTr("No audio output available")
+            color: palette.placeholderText
+        }
+        Repeater {
+            model: panel.windowsPower && panel.page === "devices" ? panel.sound?.outputs ?? [] : []
+            delegate: RowLayout {
+                id: endpoint
+                required property var modelData
+                Layout.fillWidth: true
+                QQC.Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: endpoint.modelData.description
+                }
+                PillButton {
+                    readonly property bool selected: endpoint.modelData === panel.output
+                    text: selected ? qsTr("Active") : qsTr("Use output")
+                    enabled: !selected
+                    onClicked: endpoint.modelData.default = true
+                }
+            }
+        }
+    }
+
+    ColumnLayout {
+        id: soundDetail
+        objectName: "systemSoundDetail"
+        visible: panel.page === "sound"
+        Layout.fillWidth: true
+    }
+
     Item {
         id: mixerSection
-        visible: panel.page === "overview" && (panel.mixerOpen || implicitHeight > 0)
+        visible: (panel.page === "overview" || panel.page === "sound") && (panel.mixerOpen || implicitHeight > 0)
         Layout.fillWidth: true
         implicitHeight: panel.mixerOpen ? mixerCard.implicitHeight : 0
         clip: true

@@ -16,7 +16,7 @@ ColumnLayout {
     readonly property var actions: [
         { key: "shutdown", label: qsTr("Shutdown"), icon: "system-shutdown", confirm: true },
         { key: "restart", label: qsTr("Restart"), icon: "system-reboot", confirm: true },
-        { key: "sleep", label: qsTr("Sleep"), icon: "system-suspend" },
+        { key: "sleep", label: qsTr("Sleep"), icon: "system-suspend", confirm: view.windowsPower },
         { key: "hibernate", label: qsTr("Hibernate"), icon: "system-suspend-hibernate", confirm: true },
         { key: "lock", label: qsTr("Lock screen"), icon: "system-lock-screen" },
         { key: "logout", label: qsTr("Log out"), icon: "system-log-out", confirm: true }
@@ -47,7 +47,7 @@ ColumnLayout {
     }
 
     Text {
-        text: view.compact ? qsTr("Battery & power") : qsTr("Battery & Power Center")
+        text: view.windowsPower ? qsTr("Battery") : view.compact ? qsTr("Battery & power") : qsTr("Battery & Power Center")
         font.pixelSize: 16
         font.weight: Font.DemiBold
         color: palette.windowText
@@ -143,7 +143,11 @@ ColumnLayout {
                         qsTr("Remaining time"), view.minutesText(view.battery.batteryState === "Discharging" ? view.battery.batteryMinutes : -1),
                         qsTr("Time until charged"), view.minutesText(view.battery.batteryState === "Charging" ? view.battery.batteryMinutes : -1),
                         qsTr("Battery health"), view.battery.batteryHealth < 0 ? "—" : view.battery.batteryHealth + "%"
-                    ]
+                    ].concat(view.windowsPower ? [
+                        qsTr("Design capacity"), view.battery.designCapacity > 0 ? qsTr("%1 Wh").arg((view.battery.designCapacity / 1000).toFixed(1)) : "—",
+                        qsTr("Full charge capacity"), view.battery.fullChargeCapacity > 0 ? qsTr("%1 Wh").arg((view.battery.fullChargeCapacity / 1000).toFixed(1)) : "—",
+                        qsTr("Battery wear"), view.battery.batteryHealth >= 0 ? (100 - view.battery.batteryHealth) + "%" : "—"
+                    ] : [])
                     Text {
                         required property string modelData
                         required property int index
@@ -161,6 +165,12 @@ ColumnLayout {
             columns: 2
             columnSpacing: 6
             rowSpacing: 6
+            QQC.Label {
+                visible: view.windowsPower
+                Layout.columnSpan: 2
+                text: qsTr("Power Actions")
+                font.bold: true
+            }
 
             Repeater {
                 model: view.actions
@@ -170,7 +180,11 @@ ColumnLayout {
                     objectName: "power-" + modelData.key
                     enabled: view.backend.actions.includes(modelData.key) && !view.backend.busy
                     text: modelData.label
-                    icon.name: modelData.icon
+                    icon.name: view.windowsPower ? "" : modelData.icon
+                    icon.source: view.windowsPower ? "qrc:/windows-icons/"
+                        + (modelData.key === "lock" ? "lock" : modelData.key === "logout" ? "logout"
+                           : modelData.key === "restart" ? "updates" : modelData.key === "sleep" || modelData.key === "hibernate" ? "idle" : "power")
+                        + ".svg" : ""
                     onClicked: {
                         if (modelData.confirm)
                             view.pending = modelData.key
@@ -212,7 +226,7 @@ ColumnLayout {
 
     Text {
         visible: view.windowsPower
-        text: qsTr("Windows power plan")
+        text: qsTr("Performance · Windows power plans")
         color: palette.windowText
         font.bold: true
     }
@@ -229,12 +243,39 @@ ColumnLayout {
                 enabled: !view.backend.busy && view.backend.profiles.includes(modelData.key)
                 checked: view.backend.activeProfile === modelData.key
                 text: modelData.label
-                icon.name: modelData.icon
+                icon.name: view.windowsPower ? "" : modelData.icon
+                icon.source: view.windowsPower ? "qrc:/windows-icons/"
+                    + (modelData.key === "power-saver" ? "battery" : modelData.key === "balanced" ? "behaviour" : "effects")
+                    + ".svg" : ""
                 onClicked: {
                     view.pending = ""
                     view.backend.setProfile(modelData.key)
                 }
             }
+        }
+    }
+
+    PillButton {
+        visible: view.windowsPower
+        Layout.fillWidth: true
+        text: qsTr("Windows Power Mode settings")
+        onClicked: view.battery.openSystemSettings("powersleep")
+    }
+
+    RowLayout {
+        visible: view.windowsPower && !!view.backend.powerMode
+        Layout.fillWidth: true
+        QQC.Label {
+            Layout.fillWidth: true
+            text: qsTr("Power Mode · Current power source")
+            wrapMode: Text.Wrap
+        }
+        QQC.ComboBox {
+            Accessible.name: qsTr("Windows Power Mode")
+            readonly property var modes: ["power-saver", "balanced", "performance"]
+            model: [qsTr("Best power efficiency"), qsTr("Balanced"), qsTr("Best performance")]
+            currentIndex: modes.indexOf(view.backend.powerMode)
+            onActivated: index => view.backend.setPowerMode(modes[index])
         }
     }
 

@@ -35,6 +35,22 @@ QtObject {
         begin(minutes)
     }
 
+    function setSeconds(seconds) {
+        if (!Number.isFinite(seconds) || seconds < 1)
+            return
+        seconds = Math.floor(seconds)
+        if (paused) {
+            pomodoro = false
+            phase = ""
+            round = 0
+            durationMs = seconds * 1000
+            pausedRemainingMs = durationMs
+            remaining = durationMs
+        } else {
+            start(seconds / 60)
+        }
+    }
+
     function startPomodoro() {
         pomodoro = true
         round = 1

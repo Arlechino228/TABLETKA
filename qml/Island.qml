@@ -147,6 +147,11 @@ Item {
         }
     }
 
+    function openWindowsQuickDetail(detail) {
+        openSearchTool("power")
+        Qt.callLater(() => panelLoader.item?.openSystemDetail(detail))
+    }
+
     readonly property int searchWidth: searchBackend?.options.size === 3 ? searchBackend.options.width
                                        : [520, 680, 840][searchBackend?.options.size ?? 1]
     readonly property int searchHeight: searchBackend?.options.size === 3 ? searchBackend.options.height
@@ -925,6 +930,7 @@ Item {
         opacity: island.musicSummary ? musicSlide.opacity : idleSlide.opacity
         visible: island.musicSummary ? island.glances.time
             : island.compactSummary && island.glance.kind === "clock" && !!island.glance.showTime
+                && !(Qt.platform.os === "windows" && weatherSummary.hasWeather && island.width < 112)
         anchors.left: parent.left
         anchors.leftMargin: 12
         anchors.verticalCenter: parent.verticalCenter
@@ -951,6 +957,15 @@ Item {
         readonly property bool hasWeather: island.musicSummary
             ? !!island.glances.weather && Number.isFinite(island.weather?.temperature)
             : !!island.glance.showWeather
+        readonly property bool windows: Qt.platform.os === "windows"
+        readonly property real temperature: island.weather?.fahrenheit
+            ? (island.weather.temperature - 32) * 5 / 9 : island.weather?.temperature ?? NaN
+        readonly property color ink: !windows ? palette.placeholderText
+            : temperature <= -10 ? (island.lightLook ? "#2256a0" : "#8ab8ff")
+            : temperature <= 5 ? (island.lightLook ? "#087087" : "#8ce0f4")
+            : temperature >= 33 ? (island.lightLook ? "#aa3b14" : "#ff996e")
+            : temperature >= 23 ? (island.lightLook ? "#885600" : "#ffcb75")
+            : palette.windowText
         visible: island.compactSummary && (hasWeather || (!island.musicSummary && island.glance.updates > 0))
         anchors.right: historyChip.visible ? historyChip.left : parent.right
         anchors.rightMargin: historyChip.visible ? 6 : 12
@@ -959,19 +974,22 @@ Item {
         Kirigami.Icon {
             visible: weatherSummary.hasWeather
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(island.iconSize - 1, island.compactHeight - 8)
+            width: Math.min(weatherSummary.windows ? Math.max(14, island.iconSize) : island.iconSize - 1,
+                            island.compactHeight - 8)
             height: width
-            source: W.describe(island.weather ? island.weather.code : -1).icon
-            color: palette.placeholderText
+            source: weatherSummary.windows ? "qrc:/windows-icons/weather.svg"
+                : W.describe(island.weather ? island.weather.code : -1).icon
+            color: weatherSummary.ink
             isMask: true
         }
         Text {
             objectName: "glanceWeather"
             visible: weatherSummary.hasWeather
             anchors.verticalCenter: parent.verticalCenter
-            text: island.weather ? island.weather.temperature + "°" : ""
-            color: palette.placeholderText
+            text: island.weather ? island.weather.temperature + (weatherSummary.windows ? (island.weather.fahrenheit ? "°F" : "°C") : "°") : ""
+            color: weatherSummary.ink
             font.pixelSize: Math.min(island.textSize, island.compactHeight - 7)
+            font.weight: weatherSummary.windows ? Font.DemiBold : Font.Normal
             font.features: { "tnum": 1 }
         }
         Rectangle {
@@ -1150,6 +1168,16 @@ Item {
             Layout.preferredWidth: Math.min(compactTitle.lyric ? island.compactWidth * 2 : island.compactWidth,
                                             compactTitleText.implicitWidth)
             implicitHeight: compactTitleText.implicitHeight
+        }
+        Bars {
+            objectName: "compactMusicMeter"
+            visible: Qt.platform.os === "windows"
+                && (island.musicWidth || island.compactWidth) - island.compactRightWidth > 165
+            Layout.alignment: Qt.AlignVCenter
+            running: visible && island.playing && !island.character?.reducedMotion
+            level: island.sound?.outputLevel ?? -1
+            color: palette.accent
+            smoothMeter: true
         }
         Item {
             visible: island.jobs.count > 0
@@ -1745,6 +1773,7 @@ Item {
         onLoaded: item.forceActiveFocus()
         sourceComponent: SettingsWindow {
             prefs: island.settingsPrefs
+            lightTheme: island.lightTheme
             calendar: island.settingsCalendar
             appConfig: island.settingsAppConfig
             blur: island.settingsBlur

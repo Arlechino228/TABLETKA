@@ -130,6 +130,11 @@ Item {
             focusTab()
         }
     }
+    function openSystemDetail(detail) {
+        if (!powerActive)
+            togglePower()
+        Qt.callLater(() => powerSlot.item?.openDetail(detail))
+    }
     property bool showTime: true
     property bool showDate: true
     property var sound: null
@@ -549,6 +554,8 @@ Item {
             artUrl: panel.artUrl
             tint: panel.musicTint
             accentTint: panel.accentTint
+            meterRunning: !panel.reducedMotion
+            meterLevel: panel.sound?.outputLevel ?? -1
         }
         Loader {
             objectName: "mixerTab"
@@ -739,7 +746,12 @@ Item {
         visible: opacity > 0
         opacity: panel.powerActive ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
-        sourceComponent: SystemPanel {
+        sourceComponent: panel.hardwareBackend?.data?.windows ? scrollablePowerPage : powerPage
+    }
+
+    Component {
+        id: powerPage
+        SystemPanel {
             power: panel.powerBackend
             windowsPower: !!panel.hardwareBackend?.data?.windows
             onHardwareRequested: panel.toggleHardware()
@@ -747,6 +759,37 @@ Item {
             wifiBackend: panel.wifiBackend
             devices: panel.btDevices
             sound: panel.sound
+        }
+    }
+
+    Component {
+        id: scrollablePowerPage
+        QQC.ScrollView {
+            id: scrollPower
+            readonly property bool interacting: !!powerContent.item?.interacting || flicking
+            readonly property bool flicking: contentItem?.moving ?? false
+            implicitHeight: Math.min(powerContent.implicitHeight, Math.max(180, Screen.height * 0.62))
+            contentWidth: availableWidth
+            contentHeight: powerContent.implicitHeight
+            clip: true
+            function reset() {
+                powerContent.item?.reset()
+                if (contentItem)
+                    contentItem.contentY = 0
+            }
+            function openDetail(detail) { powerContent.item?.openDetail(detail) }
+            Loader {
+                id: powerContent
+                width: scrollPower.availableWidth
+                sourceComponent: powerPage
+            }
+            Connections {
+                target: powerContent.item
+                function onPageChanged() {
+                    if (scrollPower.contentItem)
+                        scrollPower.contentItem.contentY = 0
+                }
+            }
         }
     }
 

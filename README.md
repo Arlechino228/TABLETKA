@@ -115,7 +115,7 @@ This procedure runs from a development environment with Qt and KF6 available. If
 To build both packages, open an x64 Visual Studio developer shell with Ninja and Inno Setup 6.7 available. From the repository root, run the following command with paths to your Craft installation and Inno Setup compiler.
 
 ```powershell
-./packaging/windows/build.ps1 -CraftRoot ./build/craft -InnoCompiler ./build/inno/ISCC.exe -Version 1.2.0-dev.3
+./packaging/windows/build.ps1 -CraftRoot ./build/craft -InnoCompiler ./build/inno/ISCC.exe -Version 1.2.0-dev.5
 ```
 
 The script builds Release, runs CTest, checks startup with a Windows-only PATH, and writes both packages to `dist/windows`. The **Windows x64 packages** workflow uploads the packages and unsigned Windows metadata as workflow artifacts.

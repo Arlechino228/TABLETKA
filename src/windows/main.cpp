@@ -16,15 +16,21 @@
 #include <QApplication>
 #include <QCryptographicHash>
 #include <QEvent>
+#include <QDir>
+#include <QImage>
 #include <QIcon>
+#include <QInputDialog>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QSettings>
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <QVariant>
+#include <algorithm>
 #include <windows.h>
 #include <roapi.h>
 #include <wtsapi32.h>
@@ -85,13 +91,15 @@ public:
             if (event->wParam == WTS_SESSION_LOCK || event->wParam == WTS_SESSION_UNLOCK)
                 window->setProperty("sessionLocked", event->wParam == WTS_SESSION_LOCK);
         }
-        if (type == "windows_dispatcher_MSG" && event->message == WM_HOTKEY && event->wParam == 1 && window) {
+        if (type == "windows_dispatcher_MSG" && event->message == WM_HOTKEY
+            && shortcutId && event->wParam == WPARAM(shortcutId) && window) {
             QMetaObject::invokeMethod(window, "desktopCommand", Q_ARG(QVariant, QStringLiteral("search")));
             return true;
         }
         return false;
     }
     QQuickWindow *window = nullptr;
+    int shortcutId = 0;
 
 private:
     SystemStatus *m_system;
@@ -165,8 +173,14 @@ int main(int argc, char *argv[])
         return 1;
     window->setTitle(app.applicationDisplayName());
     if (smoke) {
-        QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&app] {
-            QTimer::singleShot(1000, &app, &QCoreApplication::quit);
+        const QString capturePath = qEnvironmentVariable("TABLETKA_SMOKE_SCREENSHOT");
+        QObject::connect(window, &QQuickWindow::frameSwapped, &app, [&app, window, capturePath] {
+            QTimer::singleShot(capturePath.isEmpty() ? 1000 : 2400, &app, [&app, window, capturePath] {
+                if (!capturePath.isEmpty() && !window->grabWindow().save(capturePath))
+                    app.exit(3);
+                else
+                    app.quit();
+            });
         }, Qt::SingleShotConnection);
         QTimer::singleShot(10000, &app, [] { QCoreApplication::exit(2); });
     }
@@ -177,10 +191,32 @@ int main(int argc, char *argv[])
     PowerEvents powerEvents(system, power, hardware);
     powerEvents.window = window;
     app.installNativeEventFilter(&powerEvents);
-    const bool hotkey = !smoke && RegisterHotKey(nullptr, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE);
-    window->setProperty("nativeShortcutStatus", hotkey ? QObject::tr("Ctrl+Alt+Space")
-                                                       : QObject::tr("Search shortcut unavailable"));
-    system->refreshBattery();
+    QSettings shortcutSettings(AppConfig::defaultPath(), QSettings::IniFormat);
+    const QString shortcutKey = QStringLiteral("smartBehavior/windowsRecoveryKey");
+    const QStringList shortcutChoices{QStringLiteral("Space"), QStringLiteral("F8"), QStringLiteral("F9"),
+                                      QStringLiteral("F10"), QStringLiteral("F11")};
+    int shortcutIndex = std::clamp(shortcutSettings.value(shortcutKey, 0).toInt(), 0, int(shortcutChoices.size()) - 1);
+    const auto registerShortcut = [&](int index) {
+        const int nextId = powerEvents.shortcutId == 1 ? 2 : 1;
+        const UINT key = index == 0 ? VK_SPACE : VK_F8 + index - 1;
+        if (!RegisterHotKey(nullptr, nextId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, key))
+            return false;
+        if (powerEvents.shortcutId)
+            UnregisterHotKey(nullptr, powerEvents.shortcutId);
+        powerEvents.shortcutId = nextId;
+        shortcutIndex = index;
+        window->setProperty("nativeShortcutStatus", QStringLiteral("Ctrl+Alt+%1").arg(shortcutChoices[index]));
+        window->setProperty("nativeRecoveryAvailable", true);
+        return true;
+    };
+    if (smoke || (!registerShortcut(shortcutIndex) && !registerShortcut(0)))
+        window->setProperty("nativeShortcutStatus", QObject::tr("Global shortcut unavailable"));
+    system->refresh();
+    QTimer systemRefresh;
+    systemRefresh.setInterval(5000);
+    QObject::connect(&systemRefresh, &QTimer::timeout, system, &SystemStatus::refresh);
+    QObject::connect(&systemRefresh, &QTimer::timeout, power, &PowerActions::refreshProfiles);
+    systemRefresh.start();
     power->refreshProfiles();
     if (!smoke)
         hardware->powerSourceChanged(currentPowerSource(), true);
@@ -215,7 +251,24 @@ int main(int argc, char *argv[])
     });
     place();
     const auto hwnd = reinterpret_cast<HWND>(window->winId());
+    if (smoke) {
+        auto *input = engine.singletonInstance<InputRegion *>("Island", "InputRegion");
+        const QDir icons(QStringLiteral(":/windows-icons"));
+        const auto files = icons.entryList({QStringLiteral("*.svg")}, QDir::Files);
+        if (!input || files.size() != 25)
+            return 1;
+        for (const auto &file : files) {
+            if (QImage(icons.filePath(file)).isNull())
+                return 1;
+        }
+        input->setPassthrough(window, true);
+        const bool transparent = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT;
+        input->setPassthrough(window, false);
+        if (!transparent || (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT))
+            return 1;
+    }
     const bool trayAvailable = QSystemTrayIcon::isSystemTrayAvailable();
+    window->setProperty("nativeRecoveryAvailable", trayAvailable || powerEvents.shortcutId != 0);
     const auto flags = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, flags | WS_EX_NOACTIVATE | (trayAvailable ? WS_EX_TOOLWINDOW : 0));
     const auto acNotifications = RegisterPowerSettingNotification(hwnd, &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
@@ -227,6 +280,13 @@ int main(int argc, char *argv[])
     }, Qt::SingleShotConnection);
     window->setProperty("startupProbe", smoke);
     window->setProperty("configured", true);
+    if (smoke) {
+        const auto surface = qEnvironmentVariable("TABLETKA_SMOKE_SURFACE");
+        if (!surface.isEmpty())
+            QTimer::singleShot(0, window, [window, surface] {
+                QMetaObject::invokeMethod(window, "previewWindowsSurface", Q_ARG(QVariant, surface));
+            });
+    }
     const auto dispatch = [&](const QString &command) {
         if (command == QStringLiteral("quit"))
             app.quit();
@@ -250,7 +310,38 @@ int main(int argc, char *argv[])
             else
                 dispatch(QStringLiteral("launch"));
         };
-        auto *visibility = menu.addAction(QObject::tr("Hide TABLETKA"), window, toggle);
+        auto *modes = menu.addMenu(QObject::tr("Visibility Mode"));
+        const QStringList labels{QObject::tr("Always Visible"), QObject::tr("Smart Auto-Hide"),
+                                 QObject::tr("Reserved Space"), QObject::tr("Click-Through"),
+                                 QObject::tr("Adaptive Position")};
+        for (int mode = 0; mode < labels.size(); ++mode) {
+            auto *action = modes->addAction(labels[mode], window, [dispatch, mode] {
+                dispatch(QStringLiteral("visibility-%1").arg(mode));
+            });
+            action->setCheckable(true);
+        }
+        menu.addAction(QObject::tr("Show TABLETKA"), window, [dispatch] { dispatch(QStringLiteral("recover")); });
+        menu.addAction(QObject::tr("Hide TABLETKA"), window, [dispatch] { dispatch(QStringLiteral("hide")); });
+        menu.addAction(QObject::tr("Toggle Click-Through"), window, [window, dispatch] {
+            dispatch(window->property("nativeVisibilityMode").toInt() == 3
+                     ? QStringLiteral("visibility-0") : QStringLiteral("visibility-3"));
+        });
+        menu.addAction(QObject::tr("Reset Visibility"), window, [dispatch] { dispatch(QStringLiteral("visibilityReset")); });
+        menu.addAction(QObject::tr("Recovery Shortcut…"), window, [&] {
+            bool accepted = false;
+            const auto key = QInputDialog::getItem(nullptr, QObject::tr("Recovery Shortcut"), QObject::tr("Ctrl+Alt+"),
+                                                  shortcutChoices, shortcutIndex, false, &accepted);
+            if (!accepted)
+                return;
+            const int index = shortcutChoices.indexOf(key);
+            if (index == shortcutIndex && powerEvents.shortcutId)
+                return;
+            if (registerShortcut(index))
+                shortcutSettings.setValue(shortcutKey, index);
+            else
+                QMessageBox::warning(nullptr, app.applicationDisplayName(),
+                                     QObject::tr("Windows could not register that shortcut."));
+        });
         auto *monitors = menu.addMenu(QObject::tr("Monitor"));
         menu.addAction(QObject::tr("Search"), window, [dispatch] { dispatch(QStringLiteral("search")); });
         menu.addAction(QObject::tr("Settings"), window, [dispatch] { dispatch(QStringLiteral("settings")); });
@@ -258,7 +349,9 @@ int main(int argc, char *argv[])
         menu.addSeparator();
         menu.addAction(QObject::tr("Quit"), &app, &QApplication::quit);
         QObject::connect(&menu, &QMenu::aboutToShow, window, [&] {
-            visibility->setText(window->isVisible() ? QObject::tr("Hide TABLETKA") : QObject::tr("Show TABLETKA"));
+            const int active = window->property("nativeVisibilityMode").toInt();
+            for (int mode = 0; mode < modes->actions().size(); ++mode)
+                modes->actions()[mode]->setChecked(mode == active);
             monitors->clear();
             auto *primary = monitors->addAction(QObject::tr("Follow primary monitor"), window, [&] {
                 selected.clear();
@@ -293,8 +386,8 @@ int main(int argc, char *argv[])
     if (sessionNotifications)
         WTSUnRegisterSessionNotification(hwnd);
     app.removeNativeEventFilter(&powerEvents);
-    if (hotkey)
-        UnregisterHotKey(nullptr, 1);
+    if (powerEvents.shortcutId)
+        UnregisterHotKey(nullptr, powerEvents.shortcutId);
     broker.reset();
     if (restart && !QProcess::startDetached(app.applicationFilePath(), restartArguments, app.applicationDirPath()))
         return 1;
