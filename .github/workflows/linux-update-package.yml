@@ -22,7 +22,7 @@ on:
         type: string
         required: false
       reuse_run_id:
-        description: Optional successful source run ID. Use the same platform, version, channel and changelog.
+        description: Optional source run ID. Use the same platform, version, channel and changelog.
         type: string
         required: false
       mode:

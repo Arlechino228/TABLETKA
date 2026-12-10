@@ -72,6 +72,69 @@ class SourceRun(unittest.TestCase):
             self.assertEqual((result["linux_artifact"], result["windows_artifact"], result["candidate_artifact"]),
                              (linux, windows, "3"))
 
+    def cancelled_windows_run(self):
+        run = {**self.run, "conclusion": "cancelled"}
+        jobs = copy.deepcopy(self.jobs[:3]) + [
+            {"name": "linux", "id": 6, "conclusion": "skipped"},
+            {"name": "sign", "id": 7, "conclusion": "cancelled"},
+            {"name": "publish", "id": 8, "conclusion": "cancelled"},
+        ]
+        return run, jobs
+
+    def test_recovers_windows_run_cancelled_at_signing(self):
+        run, jobs = self.cancelled_windows_run()
+        for publish in ("cancelled", "skipped"):
+            jobs[-1]["conclusion"] = publish
+            with self.subTest(publish=publish):
+                result, windows_job = resolve(run, jobs, self.artifacts, "windows")
+                self.assertEqual(result, {"source": run["head_sha"], "linux_artifact": "",
+                                          "windows_artifact": "1", "candidate_artifact": "3"})
+                self.assertEqual(windows_job, 3)
+
+    def test_rejects_unauthorized_cancelled_source(self):
+        run, jobs = self.cancelled_windows_run()
+        for field, value in (
+            ("repository", {"full_name": "other/TABLETKA"}),
+            ("head_repository", {"full_name": "fork/TABLETKA"}),
+            ("head_branch", "develop-windows"),
+            ("workflow_id", 1),
+            ("path", ".github/workflows/other.yml"),
+            ("event", "pull_request"),
+            ("status", "in_progress"),
+        ):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                resolve({**run, field: value}, jobs, self.artifacts, "windows")
+
+    def test_rejects_cancelled_source_with_invalid_job_results(self):
+        run, jobs = self.cancelled_windows_run()
+        for name, conclusions in (
+            ("plan", ("failure", "skipped")),
+            ("prepare", ("failure", "cancelled", "skipped")),
+            ("windows", ("failure", "cancelled", "skipped")),
+            ("linux", ("failure",)),
+            ("sign", ("failure", "success", "skipped")),
+            ("publish", ("failure", "success")),
+        ):
+            for conclusion in conclusions:
+                modified = [
+                    {**job, "conclusion": conclusion} if job["name"] == name else job for job in jobs
+                ]
+                with self.subTest(name=name, conclusion=conclusion), self.assertRaises(ValueError):
+                    resolve(run, modified, self.artifacts, "windows")
+        for name in ("plan", "prepare", "windows", "sign", "publish"):
+            with self.subTest(missing=name), self.assertRaises(ValueError):
+                resolve(run, [job for job in jobs if job["name"] != name], self.artifacts, "windows")
+
+    def test_rejects_expired_or_invalid_cancelled_source_artifacts(self):
+        run, jobs = self.cancelled_windows_run()
+        for index in (0, 2):
+            for fields in ({"expired": True}, {"digest": None}, {"digest": "sha256:" + "f" * 63},
+                           {"digest": "sha256:" + "g" * 64}):
+                artifacts = copy.deepcopy(self.artifacts)
+                artifacts[index].update(fields)
+                with self.subTest(index=index, fields=fields), self.assertRaises(ValueError):
+                    resolve(run, jobs, artifacts, "windows")
+
     def test_rejects_untrusted_or_unusable_runs(self):
         for changes in ({"head_repository": {"full_name": "fork/TABLETKA"}}, {"head_branch": "topic"},
                         {"workflow_id": 1}, {"conclusion": "failure"}, {"event": "pull_request"}):

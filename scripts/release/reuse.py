@@ -12,10 +12,20 @@ WORKFLOW_PATH = ".github/workflows/linux-update-package.yml"
 def resolve(run, jobs, artifacts, platform):
     if (run["repository"]["full_name"], run["head_repository"]["full_name"],
         run["workflow_id"], run["path"], run["head_branch"], run["event"],
-        run["status"], run["conclusion"]) != (
-            REPOSITORY, REPOSITORY, WORKFLOW_ID, WORKFLOW_PATH, "main", "workflow_dispatch", "completed", "success"
+        run["status"]) != (
+            REPOSITORY, REPOSITORY, WORKFLOW_ID, WORKFLOW_PATH, "main", "workflow_dispatch", "completed"
         ):
-        raise ValueError("Source run must be a successful dispatch of the authorized main workflow")
+        raise ValueError("Source run must be a completed dispatch of the authorized main workflow")
+    if run["conclusion"] not in ("success", "cancelled"):
+        raise ValueError("Invalid source run conclusion")
+    if run["conclusion"] == "cancelled":
+        signing = [job["conclusion"] for job in jobs if job["name"] == "sign"]
+        publishing = [job["conclusion"] for job in jobs if job["name"] == "publish"]
+        if signing != ["cancelled"] or publishing not in (["cancelled"], ["skipped"]):
+            raise ValueError("Cancelled source must have been interrupted at signing before publication")
+        if any(job["conclusion"] not in ("success", "skipped")
+               for job in jobs if job["name"] not in ("sign", "publish")):
+            raise ValueError("Cancelled source contains incomplete or failed jobs")
     if not re.fullmatch(r"[a-f0-9]{40}", run["head_sha"]):
         raise ValueError("Invalid source workflow commit")
     successful = {job["name"]: job["id"] for job in jobs if job["conclusion"] == "success"}
