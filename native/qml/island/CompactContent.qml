@@ -49,7 +49,7 @@ Row {
         readonly property real before: life.listening || life.low || life.sleeping || life.surprise ? 10 : 0
         width: pet.width+before+(climate.rain && prefs.accessories ? 24 : 0)
         height: pet.height
-        Avatar { id: pet; x: companion.before; ink: strip.ink; inlineBattery: false }
+        Avatar { id: pet; preview: strip.demo; x: companion.before; ink: strip.ink; inlineBattery: false }
     }
     BatteryGlyph {
         id: charge; objectName: "chargingBadge"

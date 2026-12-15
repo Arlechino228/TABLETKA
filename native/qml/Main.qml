@@ -1,4 +1,4 @@
-﻿import QtQuick
+import QtQuick
 import QtCore
 import "settings"
 import "characters"
@@ -9,7 +9,8 @@ Window {
     title: "TABLETKA"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.NoDropShadowWindowHint
     color: "transparent"
-    visible: initialized && !desktop.suspended
+    visible: initialized && !desktop.suspended && !smart.concealed
+    SmartBehaviour { id: smart; objectName: "smart" }
     property alias benchmarkCharacter: prefs.character
     property int page: 0
     property bool expanded: false
@@ -18,7 +19,7 @@ Window {
     Timer { id: sampleTimeout; interval: 15000; onTriggered: root.sampleMask=0 }
     property int effectLimit: 60
     readonly property int fps: Math.max(1,Math.min(prefs.animationRate,effectLimit))
-    readonly property bool effects: visible && !expanded && !vertical && moving
+    readonly property bool effects: !smart.retreat && !smart.passing && visible && !expanded && !vertical && moving
     CharacterWeatherController { id: climate }
     CharacterStateController { id: life }
     readonly property var notice: sampleMask&8 ? {type:"notification",icon:"bell",text:"Preview  ·  Mail   Alex  ·  Hello!"}
@@ -39,7 +40,10 @@ Window {
     property real corner: Math.min(targetWidth/2,targetHeight/2,vertical ? prefs.rounding : (1-reveal)*compactH/2+reveal*prefs.rounding)
     property bool divided: prefs.layout===2 && !banner && reveal<=0.01 && !(moving && prefs.compactAudio && life.level>0 && prefs.effect!==5)
     function updateShape() {
-        if(initialized) desktop.place(root,bounds,corner,divided)
+        if(initialized) {
+            desktop.place(root,bounds,Math.min(corner,width/2,height/2),divided && smart.progress===0)
+            if(smart.peeking) smart.sync()
+        }
     }
     function scheduleShape() { if(initialized) Qt.callLater(root.updateShape) }
     onBoundsChanged: scheduleShape()
@@ -78,7 +82,7 @@ Window {
     Timer {
         id: openTimer
         interval: prefs.hoverDelay
-        onTriggered: if (desktop.underPointer(root) && root.visible) root.expanded=true
+        onTriggered: if (!smart.blocked && desktop.underPointer(root) && root.visible) root.expanded=true
     }
     Timer {
         id: closeTimer
@@ -94,9 +98,12 @@ Window {
         z: 10
         HoverHandler {
         blocking: false
+        onPointChanged: if(smart.protect) smart.checkPointer()
         enabled: !testing || interaction
         onHoveredChanged: {
             if (hovered) {
+                smart.checkPointer()
+                if(smart.blocked) return
                 closeTimer.stop()
                 if (!root.expanded && prefs.autoExpand && root.notice.type!=="update") {
                     if(root.phase>0) root.expanded=true
@@ -119,7 +126,7 @@ Window {
     }
     onCalendarEditingChanged: if (!calendarEditing && expanded && prefs.autoExpand && !desktop.underPointer(root)) closeTimer.restart()
     onDialogOpenChanged: if (!dialogOpen && expanded && prefs.autoExpand) closeTimer.restart()
-    function resumeHover() { if(visible && phase>0 && !expanded && !settings.visible && desktop.underPointer(root)) expanded=true }
+    function resumeHover() { if(!smart.blocked && visible && phase>0 && !expanded && !settings.visible && desktop.underPointer(root)) expanded=true }
     function collapseIfHidden() { if (!visible) expanded=false }
     function edgeCase(themeIndex,mask) {
         if(!testing) return
@@ -132,7 +139,21 @@ Window {
     function preview(style, layout) { prefs.style = style; prefs.layout = layout; if(testing) prefs.avatar=(style+layout*7)%12 }
     Settings {
         id: prefs
+        objectName: "preferences"
         category: testing ? "PreviewTest" : "Preferences"
+        property int restoreKey: 0
+        onRestoreKeyChanged: desktop.restoreKey(restoreKey)
+        property int browserMode: 2
+        property bool maxOnly: false
+        property bool controlsOnly: true
+        property bool clickHide: false
+        property bool peekEnabled: true
+        property int peekSize: 18
+        property int hideMs: 300
+        property bool showHidden: false
+        property string appRules: "{}"
+        property string browserNames: ""
+        onBrowserNamesChanged: desktop.browsers(browserNames.split(",").filter(Boolean))
         property int style: 0
         property int pillWidth: 380
         property int pillHeight: 40
@@ -205,7 +226,7 @@ Window {
         onProfileChanged: { desktop.configure(root.expanded,profile); if(root.initialized) root.powerMonitor() }
     }
     readonly property bool moving: prefs.animations && visible && effectLimit>0 && !prefs.reduced
-    readonly property bool audioWanted: visible && moving && !testing && !sampleMask && (expanded ? prefs.expandedAudio && prefs.effect!==5 : (prefs.compactAudio && prefs.effect!==5) || (prefs.character && prefs.avatar!==11 && (prefs.expressions || prefs.headphones)))
+    readonly property bool audioWanted: !smart.retreat && !smart.passing && visible && moving && !testing && !sampleMask && (expanded ? prefs.expandedAudio && prefs.effect!==5 : (prefs.compactAudio && prefs.effect!==5) || (prefs.character && prefs.avatar!==11 && (prefs.expressions || prefs.headphones)))
     readonly property bool watchAvatar: visible && moving && !expanded && prefs.character && prefs.avatar!==11 && (tracking || prefs.expressions)
     readonly property bool tracking: prefs.follow || !!(sampleMask&128)
     onTrackingChanged: if(initialized) characters.observe(watchAvatar,tracking,root)
@@ -225,12 +246,16 @@ Window {
     readonly property var display: Qt.application.screens[prefs.monitor] || Qt.application.screens[0]
     readonly property bool vertical: prefs.layout===4 || (prefs.layout===1 && prefs.edge>=2)
     readonly property int side: prefs.layout===4 && prefs.edge<2 ? 2 : prefs.edge
-    readonly property bool banner: visible && !expanded && !vertical && !!notice.type
+    readonly property bool banner: !smart.retreat && visible && !expanded && !vertical && !!notice.type
     readonly property int resizeTime: initialized && moving && prefs.transitions && (!testing || interaction) ? 210/prefs.speed : 0
     readonly property int contentLimit: Math.min(display.width-32,prefs.pillWidth)
     property string testTitle: ""
     readonly property string trackTitle: testing ? testTitle : mediaService.data.playing ? mediaService.data.title || "" : ""
-    property real adaptiveWidth: islandLoader.item ? islandLoader.item.implicitWidth : 0
+    property real measuredCompact: 160
+    Binding { target: root; property: "measuredCompact"; when: !!islandLoader.item
+        value: islandLoader.item ? islandLoader.item.implicitWidth : 160
+        restoreMode: Binding.RestoreNone }
+    property real adaptiveWidth: measuredCompact
     Behavior on adaptiveWidth {
         enabled: root.resizeTime>0 && root.visible && root.width>0 && !!islandLoader.item
         NumberAnimation { duration: root.resizeTime; easing.type: Easing.InOutCubic }
@@ -243,11 +268,17 @@ Window {
     readonly property int openH: Math.max(compactH,Math.min(panelH,display.height-84))
     readonly property int targetWidth: Math.round(compactW+(openW-compactW)*reveal)
     readonly property int targetHeight: Math.round(compactH+(openH-compactH)*rise)
-    readonly property rect bounds: Qt.rect(
-        display.virtualX+Math.round(side===2 ? 12 : side===3 ? display.width-targetWidth-12 : (display.width-targetWidth)/2),
-        display.virtualY+Math.round(side===0 ? 10 : side===1 ? display.height-targetHeight-58 : (display.height-targetHeight)/2),
-        targetWidth,targetHeight)
-
+    readonly property rect compactBounds: Qt.rect(
+        display.virtualX+Math.round(side===2 ? 12 : side===3 ? display.width-compactW-12 : (display.width-compactW)/2),
+        display.virtualY+Math.round(side===0 ? 10 : side===1 ? display.height-compactH-58 : (display.height-compactH)/2),
+        compactW,compactH)
+    readonly property rect bounds: {
+        let t=smart.progress
+        let w=Math.round(targetWidth+(smart.edgeWidth-targetWidth)*t)
+        let h=Math.round(targetHeight+(smart.edgeHeight-targetHeight)*t)
+        return Qt.rect(display.virtualX+Math.round(side===2 ? 12*(1-t) : side===3 ? display.width-w-12*(1-t) : (display.width-w)/2),
+                       display.virtualY+Math.round(side===0 ? 10*(1-t) : side===1 ? display.height-h-58*(1-t) : (display.height-h)/2),w,h)
+    }
     readonly property bool timerVisible: expanded && visible && !music && (section===0 || section===2) && countdown.running
     onTimerVisibleChanged: countdown.display(timerVisible)
     readonly property bool centerOpen: visible && expanded && !music && section===3
@@ -271,7 +302,7 @@ Window {
     readonly property bool powerOpen: visible && expanded && !music && section===6
     function powerMonitor() { batteryService.monitor(powerOpen,prefs.profile===2 ? Math.max(prefs.sampleSeconds,15) : prefs.sampleSeconds) }
     onPowerOpenChanged: { if(!powerOpen) controlPanel=0; powerMonitor() }
-    readonly property int lockMask: testing || !visible || expanded ? 0 : (prefs.caps?1:0)+(prefs.num?2:0)+(prefs.scrollLock?4:0)
+    readonly property int lockMask: testing || desktop.suspended || expanded ? 0 : (prefs.caps?1:0)+(prefs.num?2:0)+(prefs.scrollLock?4:0)
     onLockMaskChanged: events.watchLocks(lockMask)
     function syncEvents() { events.configure(desktop.suspended || root.expanded || root.phase>0,root.expanded || prefs.deferred,prefs.eventTime,prefs.priority) }
 
@@ -283,7 +314,7 @@ Window {
         function onPriorityChanged() { root.syncEvents() }
     }
     readonly property bool live: expanded && visible && (!testing || interaction)
-    readonly property bool observeMedia: visible && (!testing || interaction)
+    readonly property bool observeMedia: !smart.peeking && visible && (!testing || interaction)
     readonly property bool progressVisible: live && (music || section===0 || section===1)
     onObserveMediaChanged: if(initialized) mediaService.enable(progressVisible,observeMedia)
     onProgressVisibleChanged: if(initialized) mediaService.enable(progressVisible,observeMedia)
@@ -294,6 +325,7 @@ Window {
     Component.onCompleted: {
         desktop.configure(expanded,prefs.profile)
         effectLimit=desktop.effectLimit(prefs.gamingPause)
+        desktop.browsers(prefs.browserNames.split(",").filter(Boolean))
         initialized=true
         desktop.scheduleAmbient(ambientMs)
         events.watchLocks(lockMask)
@@ -314,6 +346,7 @@ Window {
     Connections {
         target: desktop
         function onChanged() { root.effectLimit=desktop.effectLimit(prefs.gamingPause); root.syncEvents(); forecast.suspend(testing || desktop.suspended || !prefs.weather) }
+        function onRestored() { smart.restore() }
         function onPreferences() {
             openTimer.stop()
             closeTimer.stop()
@@ -327,7 +360,9 @@ Window {
     Loader {
         id: islandLoader
         anchors.fill: parent
-        active: root.visible || !root.initialized
+        active: (root.visible && !smart.peeking) || !root.initialized
+        opacity: (1-root.smooth(smart.progress))*smart.fade
+        enabled: !smart.retreat && !smart.passing
         sourceComponent: Island {
             opened: root.reveal>0.01
             columnMode: root.vertical

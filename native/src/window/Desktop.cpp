@@ -1,4 +1,4 @@
-﻿#include "Desktop.h"
+#include "Desktop.h"
 #include <QCoreApplication>
 #include <QTime>
 #include <QSettings>
@@ -50,7 +50,7 @@ QString Desktop::resources(){
         .arg(mem.WorkingSetSize>>20).arg(mem.PrivateUsage>>20);
 }
 QString Desktop::activity(bool settings,bool music,bool weather,bool character) const {
-    static const char *names[]={"Compact Idle","Compact Animated","Audio Reactive","Weather Animated","Expanded","Settings Active","Hidden","Gaming","Deep Sleep","Recovery"};
+    static const char *names[]={"Compact Idle","Compact Animated","Audio Reactive","Weather Animated","Expanded","Settings Active","Hidden","Gaming","Deep Sleep","Recovery","Peek"};
     return QString::fromLatin1(names[int(policy.mode(settings,music,weather,character,deep))]);
 }
 void Desktop::scheduleAmbient(int ms){
@@ -117,7 +117,7 @@ void Desktop::configureComposition(QWindow *window){
     // Keep the swap chain's per-pixel alpha as the only background.
     DWM_SYSTEMBACKDROP_TYPE type=DWMSBT_NONE;
     DwmSetWindowAttribute(hwnd,DWMWA_SYSTEMBACKDROP_TYPE,&type,sizeof(type));
-
+    
 }
 static Desktop *instance=nullptr;
 static void CALLBACK eventHook(HWINEVENTHOOK,DWORD event,HWND win,LONG obj,LONG,DWORD,DWORD){
@@ -125,20 +125,108 @@ static void CALLBACK eventHook(HWINEVENTHOOK,DWORD event,HWND win,LONG obj,LONG,
         (obj==OBJID_WINDOW && win==GetForegroundWindow())))
         QMetaObject::invokeMethod(instance,"refresh",Qt::QueuedConnection);
 }
-static bool coversScreen(){
-    HWND w=GetForegroundWindow();
+#include <QQuickWindow>
+#include <QFileInfo>
+#include <QGuiApplication>
+
+void Desktop::browsers(QStringList names){
+    extraBrowsers=names;
+    if(instance) refresh();
+}
+
+void Desktop::inspectWindow(WId handle){
+    HWND w=reinterpret_cast<HWND>(handle);
     DWORD pid=0;
     GetWindowThreadProcessId(w,&pid);
-    if(!w || pid==GetCurrentProcessId() || w==GetShellWindow() || w==GetDesktopWindow() || IsIconic(w)) return false;
-    wchar_t name[64]={};
-    GetClassNameW(w,name,64);
-    if(!wcscmp(name,L"WorkerW") || !wcscmp(name,L"Progman")) return false;
+    if(!w || !pid) return; // transient activation gap
+    if(pid==GetCurrentProcessId()){
+        // Keep the underlying application while interacting with the tool.
+        if(GetWindowLongPtrW(w,GWL_EXSTYLE)&WS_EX_TOOLWINDOW) return;
+        game=false;
+        if(!info.isEmpty()){info.clear();emit foregroundChanged();}
+        return;
+    }
+    wchar_t cls[64]={};
+    GetClassNameW(w,cls,64);
+    QVariantMap next;
+    game=false;
+    MONITORINFOEXW monitor{};
+    monitor.cbSize=sizeof(monitor);
     RECT r{};
-    MONITORINFO m{sizeof(m)};
-    if(!GetWindowRect(w,&r) || !GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&m)) return false;
-    const auto &s=m.rcMonitor;
-    return r.left<=s.left && r.top<=s.top && r.right>=s.right && r.bottom>=s.bottom
-        && !(IsZoomed(w) && (GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION));
+    if(w!=GetShellWindow() && w!=GetDesktopWindow() && !IsIconic(w)
+       && wcscmp(cls,L"WorkerW") && wcscmp(cls,L"Progman")
+       && GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&monitor)
+       && GetWindowRect(w,&r)){
+        QString exe;
+        if(HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid)){
+            wchar_t path[32768];
+            DWORD n=std::size(path);
+            if(QueryFullProcessImageNameW(process,0,path,&n))
+                exe=QFileInfo(QString::fromWCharArray(path,n)).fileName().toLower();
+            CloseHandle(process);
+        }
+        static const QStringList builtins={"chrome.exe","msedge.exe","firefox.exe","opera.exe",
+            "opera_gx.exe","operagx.exe","brave.exe","vivaldi.exe","browser.exe","yandex.exe",
+            "chromium.exe","zen.exe","zen-browser.exe"};
+        bool browser=builtins.contains(exe)||extraBrowsers.contains(exe,Qt::CaseInsensitive);
+        const auto &s=monitor.rcMonitor;
+        bool maximized=IsZoomed(w);
+        bool full=r.left<=s.left && r.top<=s.top && r.right>=s.right && r.bottom>=s.bottom
+            && !(maximized && (GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION));
+        game=full && !browser;
+        DwmGetWindowAttribute(w,DWMWA_EXTENDED_FRAME_BOUNDS,&r,sizeof(r));
+        QString device=QString::fromWCharArray(monitor.szDevice);
+        for(auto screen:QGuiApplication::screens()){
+            if(screen->name()!=device && screen->geometry().topLeft()!=QPoint(s.left,s.top)) continue;
+            const double scale=screen->devicePixelRatio();
+            QRect area(screen->geometry().x()+qRound((r.left-s.left)/scale),
+                       screen->geometry().y()+qRound((r.top-s.top)/scale),
+                       qRound((r.right-r.left)/scale),qRound((r.bottom-r.top)/scale));
+            next={{"exe",exe},{"browser",browser},{"maximized",maximized},{"fullscreen",full},
+                  {"monitor",screen->name()},{"area",area},{"id",quintptr(w)}};
+            break;
+        }
+    }
+    if(next!=info){info=next;emit foregroundChanged();}
+}
+
+void Desktop::presentation(bool peek,bool concealed){
+    if(policy.peek==peek && policy.concealed==concealed) return;
+    policy.peek=peek;
+    policy.concealed=concealed;
+    emit changed();
+}
+
+bool Desktop::pointerIn(QRect bounds) const { return bounds.contains(QCursor::pos()); }
+
+void Desktop::passInput(QWindow *window,bool enabled){
+    if(window) window->setFlag(Qt::WindowTransparentForInput,enabled);
+}
+
+void Desktop::silhouette(QWindow *window){
+    auto view=qobject_cast<QQuickWindow*>(window);
+    if(!view || !view->isVisible()) return;
+    auto image=view->grabWindow().scaled(view->size()).convertToFormat(QImage::Format_ARGB32);
+    QRegion region;
+    for(int y=0;y<image.height();++y){
+        for(int x=0;x<image.width();++x)
+            if(qAlpha(image.pixel(x,y))>18) region+=QRect(x,y,1,1);
+    }
+    if(!region.isEmpty()) view->setMask(region);
+}
+
+void Desktop::restoreKey(int index){
+    if(instance!=this) return;
+    if(registered) UnregisterHotKey(nullptr,1);
+    const char key="TIB"[qBound(0,index,2)];
+    registered=RegisterHotKey(nullptr,1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,key);
+    emit shortcutChanged();
+}
+
+void Desktop::restore(){
+    hidden=false;
+    refresh();
+    emit restored();
 }
 Desktop::Desktop(bool test){
     connect(&ambient,&QTimer::timeout,this,&Desktop::pulse);
@@ -149,11 +237,15 @@ Desktop::Desktop(bool test){
     connect(&minute,&QTimer::timeout,this,&Desktop::refresh);
     if(test) return;
     instance=this;
-    registered=RegisterHotKey(nullptr,1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'T');
+    restoreKey(0);
     QCoreApplication::instance()->installNativeEventFilter(this);
     auto hook=[](DWORD e){return SetWinEventHook(e,e,nullptr,eventHook,0,0,WINEVENT_OUTOFCONTEXT | (e==EVENT_OBJECT_LOCATIONCHANGE ? WINEVENT_SKIPOWNPROCESS : 0));};
     foreground=hook(EVENT_SYSTEM_FOREGROUND);
     resize=hook(EVENT_OBJECT_LOCATIONCHANGE);
+    if(!foreground || !resize){
+        connect(&fallback,&QTimer::timeout,this,&Desktop::refresh);
+        fallback.start(750);
+    }
     refresh();
 }
 Desktop::~Desktop(){
@@ -167,9 +259,8 @@ bool Desktop::nativeEventFilter(const QByteArray&,void* msg,qintptr*){
     if(m->message==WM_TIMECHANGE || (m->message==WM_POWERBROADCAST && m->wParam==PBT_APMRESUMEAUTOMATIC))
         QTimer::singleShot(0,this,[this]{refresh();emit clockReset();});
     if(m->message!=WM_HOTKEY || m->wParam!=1) return false;
-    hidden=false;
+    restore();
     emit preferences();
-    refresh();
     return true;
 }
 void Desktop::toggle(){hidden=!hidden; refresh();}
@@ -179,7 +270,8 @@ void Desktop::configure(bool expanded,int profile){
     refresh();
 }
 void Desktop::refresh(){
-    policy.update(hidden,instance && coversScreen(),active);
+    if(instance) inspectWindow(WId(GetForegroundWindow()));
+    policy.update(hidden,game,active);
     if(suspended()){
         minute.stop();ambient.stop();
         if(!deep && !sleepDelay.isActive()) sleepDelay.start(1500);
@@ -192,6 +284,17 @@ void Desktop::refresh(){
 }
 QString Desktop::clock() const {return QTime::currentTime().toString("HH:mm");}
 QString Desktop::status() const {
+    if(!suspended() && policy.concealed) return "Hidden";
+    if(!suspended() && policy.peek) return "Peek";
     static const char *names[]={"Active","Idle","Hidden","Gaming / Deep Sleep","Recovery"};
     return QString::fromLatin1(names[int(policy.state)]);
 }
+
+
+
+
+
+
+
+
+

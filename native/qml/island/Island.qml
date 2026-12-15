@@ -1,4 +1,4 @@
-﻿import QtQuick
+import QtQuick
 import Tabletka
 import "../themes"
 import "../characters"
@@ -21,12 +21,15 @@ Item {
         visible: pill.unified
         opacity: skin.opacity
         readonly property real energy: pill.fluid ? life.level*root.compactOpacity : 0
-        frame: visible ? [skin.color,Qt.tint(skin.border.color,Qt.alpha(prefs.effectColor,energy)),
+        frame: visible ? [skin.color,prefs.outline ? Qt.tint(skin.border.color,Qt.alpha(prefs.effectColor,energy)) : Qt.rgba(0,0,0,0),
                           pill.fluid ? life.spectrum : [],prefs.amplitude*prefs.intensity*root.compactOpacity,
                           energy,root.corner,1-root.reveal,skin.styleIndex===6 ? prefs.accent : Qt.rgba(0,0,0,0)] : []
     }
     Surface {
         id: skin
+        tintPower: !pill.demo && moving && (pill.opened ? prefs.expandedAudio : prefs.compactAudio)
+                   && (prefs.effect===2 || prefs.effect===4)
+                   ? Math.min(1,life.level*prefs.intensity)*(prefs.effect===4 ? .28 : .18) : 0
         anchors.fill: parent
         styleIndex: pill.styleIndex
         visible: !pill.unified && (!pill.split || fx.active || (root.banner && !pill.demo)) && !(fx.active && (prefs.effect===0 || prefs.effect===3))
@@ -36,13 +39,13 @@ Item {
         model: pill.split && !root.banner && !pill.unified && !fx.active ? 3 : 0
         Surface {
             width: (pill.width-16)/3; height: pill.height
-            x: index*(width+8); opacity: prefs.alpha
+            x: index*(width+8); opacity: prefs.alpha; tintPower: skin.tintPower
         }
     }
     Loader {
         id: fx
         anchors.fill: parent
-        active: (!pill.unified || (prefs.effect!==0 && prefs.effect!==3)) && !pill.demo && moving && prefs.effect!==5 && reactive.level>0 && (pill.opened ? prefs.expandedAudio : prefs.compactAudio)
+        active: (!pill.unified || (prefs.effect!==0 && prefs.effect!==3)) && !pill.demo && moving && [0,1,3].includes(prefs.effect) && life.level>0 && (pill.opened ? prefs.expandedAudio : prefs.compactAudio)
         sourceComponent: ReactiveSkin { fill: skin.color; line: skin.border.color; corner: skin.radius; opacity: skin.opacity }
     }
     Repeater {
@@ -119,3 +122,8 @@ Item {
         sourceComponent: Dashboard { ink: skin.ink; preview: pill.demo; onConfigure: pill.configure() }
     }
 }
+
+
+
+
+

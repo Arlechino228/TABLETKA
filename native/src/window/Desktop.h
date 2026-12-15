@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <QObject>
 #include <QWindow>
 #include <QScreen>
@@ -13,7 +13,12 @@ class Desktop : public QObject, public QAbstractNativeEventFilter {
     Q_PROPERTY(QString clock READ clock NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY startupChanged)
-    Q_PROPERTY(bool shortcut READ shortcut CONSTANT)
+    Q_PROPERTY(bool shortcut READ shortcut NOTIFY shortcutChanged)
+    Q_PROPERTY(QVariantMap foregroundInfo READ foregroundInfo NOTIFY foregroundChanged)
+    QVariantMap info;
+    QStringList extraBrowsers;
+    bool game=false;
+    QTimer fallback;
     PerformanceManager policy;
     QTimer minute,ambient,sleepDelay;
     bool deep=false;
@@ -21,6 +26,14 @@ class Desktop : public QObject, public QAbstractNativeEventFilter {
     bool hidden=false, active=false, registered=false;
     void *foreground=nullptr, *resize=nullptr;
 public:
+    void inspectWindow(WId handle);
+    QVariantMap foregroundInfo() const { return info; }
+    Q_INVOKABLE void browsers(QStringList names);
+    Q_INVOKABLE void presentation(bool peek,bool concealed);
+    Q_INVOKABLE void passInput(QWindow *window,bool enabled);
+    Q_INVOKABLE void silhouette(QWindow *window);
+    Q_INVOKABLE bool pointerIn(QRect bounds) const;
+    Q_INVOKABLE void restore();
     explicit Desktop(bool test);
     ~Desktop();
     bool nativeEventFilter(const QByteArray&,void*,qintptr*) override;
@@ -28,6 +41,7 @@ public:
     bool motion() const { return policy.animate(); }
     bool autostart() const;
     void setAutostart(bool enabled);
+    Q_INVOKABLE void restoreKey(int index);
     bool shortcut() const { return registered; }
     QString clock() const;
     QString status() const;
@@ -48,9 +62,18 @@ public:
     Q_INVOKABLE void configure(bool expanded,int profile);
     Q_INVOKABLE void toggle();
 signals:
+    void foregroundChanged();
+    void restored();
+    void shortcutChanged();
     void changed();
     void preferences();
     void startupChanged();
     void pulse();
     void clockReset();
 };
+
+
+
+
+
+

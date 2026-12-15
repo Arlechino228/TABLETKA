@@ -1,7 +1,8 @@
-﻿import QtQuick
+import QtQuick
 import "components"
 Window {
     id: win
+    transientParent: null
     function focusSearch() { nav.focusSearch() }
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
     title: "TABLETKA  •  Settings"
@@ -54,3 +55,7 @@ Window {
         }
     }
 }
+
+
+
+

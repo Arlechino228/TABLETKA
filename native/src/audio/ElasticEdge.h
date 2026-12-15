@@ -100,7 +100,8 @@ public:
                 }
                 for(int l=0;l<layers;++l){
                     auto c=colors[l];
-                    if(l==layers-1 && accent.alpha()){
+                    if(l && !line.alpha()) c=fill;
+                    if((l==layers-1 || (l && !line.alpha())) && accent.alpha()){
                         const double t=.24*x/w;
                         c.setRgbF(std::lerp(c.redF(),accent.redF(),t),
                                   std::lerp(c.greenF(),accent.greenF(),t),

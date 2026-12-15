@@ -1,4 +1,4 @@
-﻿#include <QApplication>
+#include <QApplication>
 #ifdef TABLETKA_SIGNED_UPDATES
 #include "updateproduct.h"
 #include "windows/windowsupdatetarget.h"
@@ -20,6 +20,7 @@
 #include "../search/Launcher.h"
 #include "../../tests/interaction.h"
 #include "../../tests/edges.h"
+#include "../../tests/smart.h"
 #include "../../tests/calendar.h"
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -61,6 +62,15 @@ int main(int argc,char **argv){
     app.setOrganizationName("TabletkaNative");
     app.setApplicationName("TABLETKA");
     app.setQuitOnLastWindowClosed(false);
+    if(app.arguments().contains("--smart-host")){
+        app.setQuitOnLastWindowClosed(true);
+        QWindow host;
+        host.setTitle("TABLETKA browser overlap test");
+        host.showMaximized();
+        host.requestActivate();
+        QTimer::singleShot(32000,&app,&QCoreApplication::quit);
+        return app.exec();
+    }
     bool settingsTest=app.arguments().contains("--settings-test");
     bool updateBannerTest=app.arguments().contains("--update-banner-test");
     bool dynamicTest=app.arguments().contains("--dynamic-test");
@@ -69,7 +79,10 @@ int main(int argc,char **argv){
     bool audioEdge=app.arguments().contains("--audio-edge-test");
     bool controlsTest=app.arguments().contains("--connectivity-test");
     bool calendarTest=app.arguments().contains("--calendar-test");
-    bool interaction=updateBannerTest || calendarTest || controlsTest || audioEdge || edgeTest || livingTest || dynamicTest || settingsTest || app.arguments().contains("--hover-test");
+    bool liveBrowser=app.arguments().contains("--smart-browser-test");
+    bool persistTest=app.arguments().contains("--smart-persistence-test");
+    bool smartTest=app.arguments().contains("--smart-test");
+    bool interaction=liveBrowser || persistTest || smartTest || updateBannerTest || calendarTest || controlsTest || audioEdge || edgeTest || livingTest || dynamicTest || settingsTest || app.arguments().contains("--hover-test");
     bool packagedTest=app.arguments().contains("--smoke-test");
     const bool preview=app.arguments().contains("--updates-preview");
     bool smoke=preview || interaction || packagedTest || app.arguments().contains("--smoke");
@@ -85,7 +98,7 @@ int main(int argc,char **argv){
     bool bench=qEnvironmentVariableIsSet("TABLETKA_BENCH");
     if(smoke || bench){
         QSettings::setDefaultFormat(QSettings::IniFormat);
-        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temp.path());
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,persistTest ? qEnvironmentVariable("TABLETKA_TEST_INI",temp.path()) : temp.path());
     }
     qInstallMessageHandler(logMessage);
     if(QSslSocket::availableBackends().contains("schannel"))
@@ -103,7 +116,7 @@ int main(int argc,char **argv){
         updateService=updater;
     }
 #endif
-    Desktop desktop(smoke);
+    Desktop desktop(smoke && (!liveBrowser || app.arguments().contains("--fixture")));
     Presets presets;
     MediaService media;
     LyricsService lyrics;
@@ -195,10 +208,11 @@ int main(int argc,char **argv){
 #ifdef TABLETKA_SIGNED_UPDATES
     if(updateService && app.arguments().contains("--update-health")){
         auto window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
-        QObject::connect(window,&QQuickWindow::frameSwapped,&app,[&app]{
+        // An intentionally hidden island has no swap chain frames at startup.
+        if(!window->isVisible()) QTimer::singleShot(1000,&app,Update::acknowledgeStartup);
+        else QObject::connect(window,&QQuickWindow::frameSwapped,&app,[&app]{
             QTimer::singleShot(1000,&app,Update::acknowledgeStartup);
         },Qt::SingleShotConnection);
-        if(desktop.suspended()) desktop.preferences();
     }
 #endif
     if(!smoke) devices.watch(qobject_cast<QQuickWindow*>(engine.rootObjects().first()));
@@ -249,7 +263,10 @@ int main(int argc,char **argv){
     }
     if(interaction){
         auto island=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
-        if(calendarTest) testCalendar(island,reminders);
+        if(liveBrowser) testBrowser(island,desktop);
+        else if(persistTest) return testPersistence(island,temp.path());
+        else if(smartTest) testSmart(island);
+        else if(calendarTest) testCalendar(island,reminders);
         else if(controlsTest){
             island->setProperty("expanded",true);
             island->setProperty("section",6);
@@ -351,6 +368,7 @@ int main(int argc,char **argv){
         if(tray.isVisible()) tray.showMessage("TABLETKA",countdown.pomodoro()?countdown.phase()+" started":"Timer finished");
     });
     menu.addAction("Settings",&desktop,&Desktop::preferences);
+    menu.addAction("Restore island",&desktop,&Desktop::restore);
     menu.addAction("Show / hide",&desktop,&Desktop::toggle);
     menu.addAction("Quit",&app,&QCoreApplication::quit);
     tray.setContextMenu(&menu);
