@@ -1,3 +1,5 @@
+> Historical build notes. For native Windows packages use [the current instructions](../README.md#build-and-run-with-msvc).
+
 # Pregătirea release-ului comun 1.2.0-dev.3
 
 Versiunea `1.2.0-dev.3` este mai nouă decât `1.2.0-dev.2` pe canalul

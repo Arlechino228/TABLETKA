@@ -1,3 +1,5 @@
+> Historical build notes. For native Windows packages use [the current instructions](../README.md#build-and-run-with-msvc).
+
 # Portarea TABLETKA pe Windows
 
 Portarea a pornit de la `develop-windows` la `fcb8d0f`, cu `origin/main`

@@ -1,5 +1,6 @@
 param(
-    [Parameter(Mandatory)][string]$CraftRoot,
+    [Parameter(Mandatory)][string]$QtRoot,
+    [Parameter(Mandatory)][string]$Deps,
     [Parameter(Mandatory)][string]$InnoCompiler,
     [string]$Version = '1.2.0-dev.6',
     [string]$UpdatePublicKey,
@@ -11,7 +12,7 @@ $root = (Resolve-Path "$PSScriptRoot/../..").Path
 if (-not $PSBoundParameters.ContainsKey('UpdatePublicKey')) {
     $UpdatePublicKey = (Get-Content -Raw -LiteralPath "$root/data/update-public-key.hex").Trim()
 }
-$CraftRoot = (Resolve-Path $CraftRoot).Path
+$QtRoot = (Resolve-Path $QtRoot).Path
 $InnoCompiler = (Resolve-Path $InnoCompiler).Path
 
 function Invoke-Checked {
@@ -27,30 +28,30 @@ $compiler = (Get-Command cl.exe -CommandType Application).Source
 # CMake and Ninja must agree on the MSVC dependency output prefix.
 $env:VSLANG = '1033'
 
-$qtBin = Join-Path $CraftRoot bin
-$env:PATH = "$qtBin;$CraftRoot\dev-utils\bin;$env:PATH"
-$qtpaths = Get-ChildItem -LiteralPath $qtBin -Filter 'qtpaths*.exe' | Select-Object -First 1
-if (-not $qtpaths) { throw 'Qt qtpaths could not be found in the Craft prefix.' }
-$qml = Invoke-Checked $qtpaths.FullName @('--query', 'QT_INSTALL_QML')
-$plugins = Invoke-Checked $qtpaths.FullName @('--query', 'QT_INSTALL_PLUGINS')
-$kdeQml = Join-Path $qml 'org/kde'
-if (-not (Test-Path "$kdeQml/kirigami/qmldir")) { throw "Kirigami QML is missing from $qml" }
+$qtBin = Join-Path $QtRoot bin
+$Deps = (Resolve-Path $Deps).Path
+$env:PATH = "$qtBin;$Deps\bin;$env:PATH"
+$qml = Join-Path $QtRoot qml
+if ($UpdatePublicKey -notmatch '^[a-f0-9]{64}$' -or
+    $UpdatePublicKey -ne (Get-Content -Raw "$root/data/update-public-key.hex").Trim()) {
+    throw 'Missing or mismatched release key.'
+}
 $env:QML_IMPORT_PATH = $qml
 
 $build = Join-Path $root 'build/windows-x64'
 Invoke-Checked cmake @('-S', $root, '-B', $build, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
-    "-DCMAKE_CXX_COMPILER=$compiler", "-DCMAKE_PREFIX_PATH=$CraftRoot",
+    "-DCMAKE_CXX_COMPILER=$compiler", "-DCMAKE_PREFIX_PATH=$QtRoot;$Deps", "-DOPENSSL_ROOT_DIR=$Deps",
     "-DTABLETKA_VERSION=$Version", "-DTABLETKA_UPDATE_PUBLIC_KEY=$UpdatePublicKey")
 Invoke-Checked cmake @('--build', $build, '--parallel', '4')
-Invoke-Checked ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error')
+Invoke-Checked ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error',
+    '-R', '^(cpp_updateverification|reminders|events|audio|forecast|countdown|lyrics|policy|loopback)$')
 
 # Use a fresh staging directory so removed plugins cannot leak from earlier builds.
 $staging = Join-Path $build ([guid]::NewGuid().ToString())
 $payload = Join-Path $staging TABLETKA
-$scan = Join-Path $staging qml-scan
-New-Item -ItemType Directory -Path $payload, $scan | Out-Null
+New-Item -ItemType Directory -Path $payload | Out-Null
 $exe = Join-Path $payload 'TABLETKA.exe'
-Copy-Item "$build/native/TABLETKA.exe" $exe
+Copy-Item "$build/TABLETKA.exe" $exe
 Copy-Item "$root/native/assets/LICENSE.txt" "$payload/ASSET-LICENSE.txt"
 Copy-Item "$build/tabletka-update-helper.exe" $payload
 Copy-Item "$root/LICENSE" $payload
@@ -62,26 +63,12 @@ $crt = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64') -Directory -Filter 
 if (-not $crt) { throw 'The redistributable x64 MSVC runtime directory is missing.' }
 Copy-Item "$($crt.FullName)/*.dll" $payload
 
-# Give windeployqt the Windows QML tree without the Plasma media and mixer modules.
-Get-ChildItem "$root/qml" -File |
-    Where-Object Name -NotIn @('MprisPlayers.qml', 'SoundSource.qml') |
-    Copy-Item -Destination $scan
-Copy-Item "$root/qml/windows/*.qml" $scan
-Copy-Item "$root/native/qml" "$scan/native" -Recurse
 Invoke-Checked "$qtBin/windeployqt.exe" @(
     '--release', '--no-compiler-runtime', '--plugindir', $payload,
     '--include-plugins', 'qico,qjpeg,qsvg,qsvgicon,qschannelbackend',
     '--exclude-plugins', 'qopensslbackend',
-    '--qmldir', $scan, '--qmlimport', $qml, $exe
+    '--qmldir', "$root/native/qml", '--qmlimport', $qml, $exe
 )
-
-# Qt deployment scans Qt plugins. Ship the KDE QML tree and resolve native imports
-# of the application and all staged plugins against the same Craft prefix.
-New-Item -ItemType Directory -Force "$payload/qml/org" | Out-Null
-Copy-Item $kdeQml "$payload/qml/org" -Recurse -Force
-$iconEngine = Join-Path $plugins 'kiconthemes6'
-if (-not (Test-Path $iconEngine)) { throw 'The KDE icon engine is missing from the Craft prefix.' }
-Copy-Item $iconEngine $payload -Recurse
 
 @'
 [Paths]
@@ -102,11 +89,14 @@ while ($queue.Count) {
         if ($line -notmatch '^\s+([\w.+-]+\.dll)\s*$') { continue }
         $dll = $Matches[1]
         if ($dll -match '^(api|ext)-ms-win-' -or (Test-Path "$payload/$dll")) { continue }
-        if (Test-Path "$qtBin/$dll") {
+        if (Test-Path "$Deps/bin/$dll") {
+            Copy-Item "$Deps/bin/$dll" $payload
+            $queue.Enqueue((Join-Path $payload $dll))
+        } elseif (Test-Path "$qtBin/$dll") {
             Copy-Item "$qtBin/$dll" $payload
             $queue.Enqueue((Join-Path $payload $dll))
         } elseif (-not (Test-Path "$env:SystemRoot/System32/$dll")) {
-            throw "$binary imports $dll, which is absent from both Craft and Windows."
+            throw "$binary imports $dll, which is absent from the SDK and Windows."
         }
     }
 }
@@ -152,9 +142,19 @@ try {
 }
 
 Invoke-Checked $InnoCompiler @("/DPayload=$payload", "/DOutputPath=$staging", "/DVersion=$Version", "$PSScriptRoot/tabletka.iss")
-Compress-Archive -LiteralPath $payload -DestinationPath "$staging/TABLETKA-Portable-x64.zip"
+Invoke-Checked python @('-m', 'zipfile', '-c', "$staging/TABLETKA-Portable-x64.zip", $payload)
 $dist = if ([System.IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $root $OutputDirectory }
 New-Item -ItemType Directory -Force $dist | Out-Null
 Copy-Item "$staging/TABLETKA-Setup-x64.exe", "$staging/TABLETKA-Portable-x64.zip" $dist -Force
+Invoke-Checked python @("$root/packaging/prepare-update-manifest.py", '--version', $Version,
+    '--windows-dir', $dist, '--notes', 'Windows build metadata', '--output', "$dist/TABLETKA-update-windows.json")
+$env:TABLETKA_TEST_PACKAGES = $dist
+$env:TABLETKA_TEST_VERSION = $Version
+try {
+    Invoke-Checked ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error', '-R', '^cpp_updateverification$')
+} finally {
+    $env:TABLETKA_TEST_PACKAGES = $null
+    $env:TABLETKA_TEST_VERSION = $null
+}
 Write-Host "Application: $exe"
 Write-Host "Distribution: $dist"

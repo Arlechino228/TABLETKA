@@ -55,6 +55,28 @@ private Q_SLOTS:
     }
 
 #ifdef Q_OS_WIN
+    void devFiveUpgrade()
+    {
+        const auto installed = Update::Version::parse("1.2.0-dev.5");
+        const QJsonArray assets{QJsonObject{{"name", "TABLETKA-Setup-x64.exe"}},
+                                QJsonObject{{"name", "TABLETKA-update.json"}},
+                                QJsonObject{{"name", "TABLETKA-update.sig"}}};
+        const QJsonArray releases{QJsonObject{{"tag_name", "v1.2.0-dev.6"}, {"assets", assets}}};
+        QCOMPARE(Update::selectRelease(releases, installed, 2, "TABLETKA-Setup-x64.exe"), "v1.2.0-dev.6");
+        const QString dir = qEnvironmentVariable("TABLETKA_TEST_PACKAGES");
+        if (dir.isEmpty())
+            return;
+        QFile file(dir + "/TABLETKA-update-windows.json");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto manifest = file.readAll();
+        const auto version = qEnvironmentVariable("TABLETKA_TEST_VERSION");
+        for (const auto &mode : {QStringLiteral("inno"), QStringLiteral("portable")}) {
+            const auto expected = Update::windowsPackage(manifest, version, mode);
+            QVERIFY(expected.size > 0);
+            QVERIFY(Update::verifyFile(dir + "/" + Update::packageName(mode), expected));
+        }
+    }
+
     void mixedWindowsManifest()
     {
         const QString version = QStringLiteral("1.2.1-beta.1");

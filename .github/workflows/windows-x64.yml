@@ -10,12 +10,12 @@ on:
       version:
         description: Build version without v
         type: string
-        default: '1.2.0-dev.5'
+        default: '1.2.0-dev.6'
   workflow_call:
     inputs:
       version:
         type: string
-        default: '1.2.0-dev.5'
+        default: '1.2.0-dev.6'
 
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 90
     defaults:
       run:
-        shell: powershell
+        shell: pwsh
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -35,38 +35,17 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
-      - name: Provision Qt and KDE Frameworks
-        shell: pwsh
-        run: ./packaging/windows/provision-craft.ps1
-      - name: Install Inno Setup
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $setup = "$PWD/build/tooling/innosetup.exe"
-          Invoke-WebRequest -UseBasicParsing https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe -OutFile $setup
-          $signature = Get-AuthenticodeSignature $setup
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Pyrsys') {
-            throw 'The Inno Setup download failed signature verification.'
-          }
-          $installer = Start-Process $setup -ArgumentList /VERYSILENT,/SUPPRESSMSGBOXES,/NORESTART,/CURRENTUSER,/PORTABLE=1,"/DIR=$PWD/build/inno" -Wait -PassThru
-          exit $installer.ExitCode
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: build/sdk
+          key: windows-2022-msvc-x64-${{ hashFiles('packaging/windows/native.ps1') }}
       - name: Build, test and package
         env:
-          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.2.0-dev.5' }}
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.2.0-dev.6' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $vswhere = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'Visual Studio 2022 x64 build tools were not found.' }
-          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
-          $buildOptions = @{
-            CraftRoot = './build/craft'
-            InnoCompiler = './build/inno/ISCC.exe'
-            Version = $env:TABLETKA_RELEASE_VERSION
-          }
-          ./packaging/windows/build.ps1 @buildOptions
-          python ./packaging/prepare-update-manifest.py --version $env:TABLETKA_RELEASE_VERSION --windows-dir dist/windows --notes "Windows build metadata" --output dist/windows/TABLETKA-update-windows.json
-          exit $LASTEXITCODE
+          ./packaging/windows/native.ps1 -Version $env:TABLETKA_RELEASE_VERSION
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: TABLETKA-Windows-x64

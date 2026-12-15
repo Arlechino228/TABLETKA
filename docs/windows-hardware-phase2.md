@@ -1,3 +1,5 @@
+> Historical build notes. For native Windows packages use [the current instructions](../README.md#build-and-run-with-msvc).
+
 # Native ASUS Phase 2 — implementation and validation record
 
 Work performed in `D:\projects\ctrl\TABLETKA` on `develop-windows`, 10 December 2026.

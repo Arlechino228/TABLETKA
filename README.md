@@ -93,30 +93,13 @@ Windows shares the Linux QML design and the five Smart Behavior modes. Use **Set
 #### Build and run with MSVC
 
 1. Install Visual Studio 2022 with **Desktop development with C++**, the x64 MSVC tools, a Windows SDK with C++/WinRT headers (10.0.22621.0 or later), and CMake 3.24 or later. [C++/WinRT setup](https://learn.microsoft.com/en-us/windows/apps/develop/cpp-winrt/get-started)
-2. Use a single KDE Craft MSVC x64 prefix with Qt 6.8 or newer. Run the following commands in the Craft shell. [KDE Craft setup](https://develop.kde.org/docs/getting-started/building/craft/craft-windows/) · [Kirigami icons on Windows](https://develop.kde.org/docs/getting-started/kirigami/platforms-windows/#shipping-icons)
-
-   ```powershell
-   craft libs/qt6/qtbase libs/qt6/qtdeclarative libs/qt6/qtshadertools libs/qt6/qttools
-   craft kde/frameworks/tier1/kirigami kde/frameworks/tier1/kcalendarcore kde/frameworks/tier3/kiconthemes kde/frameworks/tier1/breeze-icons
-   ```
-3. In the Craft shell (or an x64 Developer PowerShell configured for your dependency prefix), run from the root of your local `develop-windows` checkout. Adjust the prefix if Craft is installed elsewhere.
+2. Install Python 3.12 and Ninja. From the repository root run
 
 ```powershell
-$prefix = (Resolve-Path ./build/craft).Path
-$env:PATH = "$prefix/bin;$env:PATH"
-cmake -S . -B build/developer-windows-x64 -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$prefix"
-cmake --build build/developer-windows-x64 --config Release --parallel
-ctest --test-dir build/developer-windows-x64 -C Release --output-on-failure
-Start-Process build/developer-windows-x64/Release/dynamic-island.exe
+./packaging/windows/native.ps1 -Version 1.2.0-dev.6
 ```
 
-This procedure runs from a development environment with Qt and KF6 available. If Qt reports a missing QML module, set `QML_IMPORT_PATH` to the Qt/KF6 QML installation root, which contains `org\kde\kirigami`. A standalone distribution also needs the Qt platform and QML plugins, KDE plugin DLLs and icon theme assets, and the MSVC runtime. [Qt deployment documentation](https://doc.qt.io/qt-6.8/windows-deployment.html)
-
-To build both packages, open an x64 Visual Studio developer shell with Ninja and Inno Setup 6.7 available. From the repository root, run the following command with paths to your Craft installation and Inno Setup compiler.
-
-```powershell
-./packaging/windows/build.ps1 -CraftRoot ./build/craft -InnoCompiler ./build/inno/ISCC.exe -Version 1.2.0-dev.5
-```
+The script provisions Qt 6.10.2 MSVC x64, OpenSSL, libarchive and Inno Setup. Only the GitHub runner performs the in-place upgrade test.
 
 The script builds Release, runs CTest, checks startup with a Windows-only PATH, and writes both packages to `dist/windows`. The **Windows x64 packages** workflow uploads the packages and unsigned Windows metadata as workflow artifacts.
 

@@ -26,8 +26,12 @@ set_source_files_properties(
     PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/updateproduct.h")
 
 # Qt dependencies shared by the application and its tests.
-find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickTest Network Widgets ShaderTools Concurrent Test)
-find_package(KF6CalendarCore REQUIRED)
+if(WIN32)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network Test)
+else()
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Quick QuickTest Network Widgets ShaderTools Concurrent Test)
+    find_package(KF6CalendarCore REQUIRED)
+endif()
 find_package(OpenSSL 1.1.1 REQUIRED COMPONENTS Crypto)
 find_package(LibArchive REQUIRED)
 qt_standard_project_setup(REQUIRES 6.8)
@@ -58,6 +62,18 @@ if(WIN32)
     if(MSVC)
         target_compile_options(tabletka-update-helper PRIVATE /utf-8)
     endif()
+endif()
+
+enable_testing()
+qt_add_executable(tst_updateverification tests/cpp/tst_updateverification.cpp)
+target_link_libraries(tst_updateverification PRIVATE Qt6::Test tabletka_update_core)
+set_property(TARGET tst_updateverification PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+add_test(NAME cpp_updateverification COMMAND tst_updateverification)
+
+# The native target consumes the same signed update client and helper.
+if(WIN32)
+    add_subdirectory(native)
+    return()
 endif()
 
 # Select the existing Linux backend, including its desktop integration.
@@ -217,12 +233,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES ${CMAKE_BINARY_DIR}/dynamic-island.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 endif()
 
-enable_testing()
 
-qt_add_executable(tst_updateverification tests/cpp/tst_updateverification.cpp)
-target_link_libraries(tst_updateverification PRIVATE Qt6::Test tabletka_update_core)
-set_property(TARGET tst_updateverification PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
-add_test(NAME cpp_updateverification COMMAND tst_updateverification)
+
+
 
 qt_add_executable(tst_notes tests/cpp/tst_notes.cpp src/notesstore.cpp src/notesstore.h)
 target_include_directories(tst_notes PRIVATE src)
@@ -304,9 +317,6 @@ if(WIN32)
         endif()
     endforeach()
     add_test(NAME cpp_asustransport COMMAND tst_asustransport)
-
-    # Keep the existing updater, helper and tests while packaging the native Windows UI.
-    add_subdirectory(native)
 
     foreach(test_target IN ITEMS tst_notes tst_covercolor tst_history tst_calendar tst_clipboard tst_audiospectrum)
         set_property(TARGET ${test_target} PROPERTY QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
