@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$CraftRoot,
     [Parameter(Mandatory)][string]$InnoCompiler,
-    [string]$Version = '1.2.0-dev.5',
+    [string]$Version = '1.2.0-dev.6',
     [string]$UpdatePublicKey,
     [string]$OutputDirectory = 'dist/windows'
 )
@@ -50,7 +50,8 @@ $payload = Join-Path $staging TABLETKA
 $scan = Join-Path $staging qml-scan
 New-Item -ItemType Directory -Path $payload, $scan | Out-Null
 $exe = Join-Path $payload 'TABLETKA.exe'
-Copy-Item "$build/dynamic-island.exe" $exe
+Copy-Item "$build/native/TABLETKA.exe" $exe
+Copy-Item "$root/native/assets/LICENSE.txt" "$payload/ASSET-LICENSE.txt"
 Copy-Item "$build/tabletka-update-helper.exe" $payload
 Copy-Item "$root/LICENSE" $payload
 Set-Content -Encoding Ascii "$payload/tabletka.portable" 'TABLETKA'
@@ -66,6 +67,7 @@ Get-ChildItem "$root/qml" -File |
     Where-Object Name -NotIn @('MprisPlayers.qml', 'SoundSource.qml') |
     Copy-Item -Destination $scan
 Copy-Item "$root/qml/windows/*.qml" $scan
+Copy-Item "$root/native/qml" "$scan/native" -Recurse
 Invoke-Checked "$qtBin/windeployqt.exe" @(
     '--release', '--no-compiler-runtime', '--plugindir', $payload,
     '--include-plugins', 'qico,qjpeg,qsvg,qsvgicon,qschannelbackend',
@@ -136,6 +138,10 @@ try {
     }
     $stderr.GetAwaiter().GetResult() | Set-Content -LiteralPath $startupLog -Encoding UTF8
     Get-Content -LiteralPath $startupLog
+    if (Test-Path "$payload/interface.log") {
+        Get-Content "$payload/interface.log"
+        Remove-Item -LiteralPath "$payload/interface.log"
+    }
     if ($app.ExitCode -ne 0) { throw "Packaged application exited with code $($app.ExitCode)." }
 } finally {
     $env:PATH = $previousPath

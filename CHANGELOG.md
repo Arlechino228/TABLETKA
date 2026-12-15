@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0-dev.6 — Windows Development
+
+- Native Windows island with adaptive animations, audio session filtering, character previews and resource diagnostics.
+- Weather separates daytime highs from the following night's lows. Calendar supports local notes and one-time, daily or weekly reminders.
+- Enable Application notifications in Behaviour. Telegram Desktop must use native Windows notifications.
+- Manage sign-in startup in General. Setup preselects it for new installations. Updates preserve the existing startup choice.
+- This preview uses a new settings profile. Older settings and notes are not migrated. Clipboard history, Smart Auto-Hide and vendor-specific hardware controls are not included. Keep a backup of your existing data if you need those features.
+
 ## 1.2.0-dev.5 — Windows Development
 
 - Switch between all five Smart Behavior modes from the system tray. Show, hide or reset the island there, and recover it from Click-Through with a configurable global shortcut.

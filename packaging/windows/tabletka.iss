@@ -30,7 +30,7 @@ russian.RemoveProfileFailed=Не удалось удалить часть пол
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
-Name: "autostart"; Description: "{cm:StartWithWindows}"; Flags: unchecked
+Name: "autostart"; Description: "{cm:StartWithWindows}"
 
 [Files]
 Source: "{#Payload}\*"; DestDir: "{app}"; Excludes: "tabletka.portable"; Flags: ignoreversion recursesubdirs createallsubdirs
