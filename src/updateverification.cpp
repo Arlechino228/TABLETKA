@@ -10,7 +10,9 @@
 #include <QJsonObject>
 #include <QSet>
 #include <QRegularExpression>
-#include <QSettings>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include <memory>
 #include <openssl/evp.h>
 
@@ -210,10 +212,15 @@ QString installMode(const QString &directory)
     };
 #ifdef Q_OS_WIN
     if (marked(QStringLiteral("tabletka.inno"))) {
-        const QSettings registration(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TABLETKA_is1"),
-                                     QSettings::Registry64Format);
-        const auto location = QDir::cleanPath(QDir::fromNativeSeparators(
-            registration.value(QStringLiteral("InstallLocation")).toString()));
+        // A probe must never create an uninstall key for an unregistered copy.
+        constexpr auto subkey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TABLETKA_is1";
+        wchar_t path[32768] = {};
+        DWORD bytes = sizeof(path);
+        if (RegGetValueW(HKEY_CURRENT_USER, subkey, L"InstallLocation",
+                         RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, path, &bytes) != ERROR_SUCCESS
+            || !path[0])
+            return {};
+        const auto location = QDir::cleanPath(QDir::fromNativeSeparators(QString::fromWCharArray(path)));
         return location.compare(root.absolutePath(), Qt::CaseInsensitive) == 0 ? QStringLiteral("inno") : QString();
     }
 #endif
