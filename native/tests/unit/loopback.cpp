@@ -1,4 +1,4 @@
-﻿#include "../../src/audio/ReactiveAudio.h"
+#include "../../src/audio/ReactiveAudio.h"
 #include <QCoreApplication>
 
 int main(int argc,char **argv){
@@ -11,6 +11,8 @@ int main(int argc,char **argv){
        h.classify("other.exe",false,true)!=Activity::Unknown ||
        h.classify("Spotify.exe",false,false)!=Activity::Silence ||
        h.classify("Spotify.exe",false,true)!=Activity::Music) return 3;
+    h.include={"telegram.exe"};
+    if(h.classify("Telegram.exe",false,true)!=Activity::Notification) return 7;
     h.playing=false;
     if(h.classify("chrome.exe",false,true)!=Activity::Silence)return 4;
     h.include={"other.exe"};

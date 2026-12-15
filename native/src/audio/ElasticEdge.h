@@ -3,6 +3,7 @@
 #include <QQuickWindow>
 #include <QSGGeometryNode>
 #include <QSGVertexColorMaterial>
+#include <algorithm>
 #include <array>
 #include <numbers>
 #include <cmath>
@@ -62,22 +63,39 @@ public:
         const auto fill=data[0].value<QColor>(),line=data[1].value<QColor>();
         const auto bands=data[2].toList();
         const auto accent=data.value(7).value<QColor>();
-        const double depth=qBound(0.,data[3].toDouble()*dpi,h*.16);
+        // Keep the crest inside the original hit region and below the content.
+        const double depth=qBound(0.,data[3].toDouble()*dpi,h*.19);
+        const bool spectrum=data.value(8).toBool();
         const double level=data[4].toDouble();
         std::array<double,span+1> wave{};
         if(depth>0 && level>0 && bands.size()==24 && run>32){
             // Smooth the spectrum spatially to bound curvature of the inner
-            // offset. The squared envelope has zero slope at both tangencies.
+            // offset. The smooth envelope has zero slope at both tangencies.
             std::array<double,24> filtered{};
             for(int k=0;k<24;++k){
                 auto v=[&](int i){return bands[std::clamp(i,0,23)].toDouble();};
                 filtered[k]=(v(k-2)+4*v(k-1)+6*v(k)+4*v(k+1)+v(k+2))/16;
             }
+            // Bass drives the whole edge. Map the spectrum once from left to
+            // right, or mirror it around the bass crest for Elastic and Liquid.
+            const double bass=*std::max_element(filtered.begin(),filtered.begin()+8);
+            const double drive=std::clamp(.65*level+.35*bass,0.,1.);
             for(int i=1;i<span;++i){
-                double t=double(i)/span, u=std::abs(2*t-1)*23;
-                int k=int(u);
-                double f=u-k,s=std::sin(t*std::numbers::pi);
-                wave[i]=depth*s*s*(.28*level+.72*std::lerp(filtered[k],filtered[k+1],f*f*(3-2*f)));
+                const double t=double(i)/span;
+                const double u=(spectrum ? t : std::abs(2*t-1))*23;
+                const int k=int(u);
+                const double f=u-k;
+                const double band=std::lerp(filtered[k],filtered[k+1],f*f*(3-2*f));
+                const double taper=std::min(1.,std::min(t,1-t)*4);
+                const double envelope=taper*taper*(3-2*taper);
+                const double energy=.4*drive+.6*band;
+                // Soft compression makes quiet tracks visible without a
+                // minimum displacement that would snap off during decay.
+                // Broad lobes retain contrast when adjacent bands have
+                // similar energy. No phase clock runs during silence.
+                const double crest=std::sin(3*std::numbers::pi*t);
+                const double shape=.26+.74*crest*crest;
+                wave[i]=depth*envelope*shape*energy*4/(1+3*energy);
             }
         }
         auto vertices=node->geometry()->vertexDataAsColoredPoint2D();

@@ -1,7 +1,7 @@
-﻿import QtQuick
+import QtQuick
 Card {
     Label { text: "Music Reactive Effects"; font.bold: true }
-    Choice { options: ["Elastic Audio Wave","Spectrum","Pulse","Liquid","Glow","Disabled"]; current: prefs.effect; onPick: v=>prefs.effect=v }
+    Choice { options: ["Elastic Audio Wave","Spectrum","Pulse","Liquid","Glow","Disabled","Spectrum bars"]; current: prefs.effect; onPick: v=>prefs.effect=v }
     SwitchRow { title: "Compact"; checked: prefs.compactAudio; onToggle: prefs.compactAudio=!prefs.compactAudio }
     SwitchRow { title: "Expanded"; checked: prefs.expandedAudio; onToggle: prefs.expandedAudio=!prefs.expandedAudio }
     Label { text: "Intensity" }

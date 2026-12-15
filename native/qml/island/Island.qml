@@ -12,8 +12,9 @@ Item {
     readonly property bool split: prefs.layout===2 && !opened && !demo
     signal toggle()
     signal configure()
+    readonly property bool waveEffect: prefs.effect===0 || prefs.effect===1 || prefs.effect===3
     readonly property bool fluid: !demo && root.phase<.52 && !columnMode && moving && prefs.compactAudio
-                                  && (prefs.effect===0 || prefs.effect===3) && life.level>0
+                                  && pill.waveEffect && life.level>0
     readonly property bool unified: !demo && !columnMode && root.reveal<1 && (!split || !root.divided)
     ElasticEdge {
         objectName: pill.fluid ? "wave" : "closedEdge"
@@ -23,7 +24,7 @@ Item {
         readonly property real energy: pill.fluid ? life.level*root.compactOpacity : 0
         frame: visible ? [skin.color,prefs.outline ? Qt.tint(skin.border.color,Qt.alpha(prefs.effectColor,energy)) : Qt.rgba(0,0,0,0),
                           pill.fluid ? life.spectrum : [],prefs.amplitude*prefs.intensity*root.compactOpacity,
-                          energy,root.corner,1-root.reveal,skin.styleIndex===6 ? prefs.accent : Qt.rgba(0,0,0,0)] : []
+                          energy,root.corner,1-root.reveal,skin.styleIndex===6 ? prefs.accent : Qt.rgba(0,0,0,0),prefs.effect===1] : []
     }
     Surface {
         id: skin
@@ -32,7 +33,7 @@ Item {
                    ? Math.min(1,life.level*prefs.intensity)*(prefs.effect===4 ? .28 : .18) : 0
         anchors.fill: parent
         styleIndex: pill.styleIndex
-        visible: !pill.unified && (!pill.split || fx.active || (root.banner && !pill.demo)) && !(fx.active && (prefs.effect===0 || prefs.effect===3))
+        visible: !pill.unified && (!pill.split || fx.active || (root.banner && !pill.demo)) && !(fx.active && pill.waveEffect)
         opacity: prefs.alpha+(1-prefs.alpha)*.9*(pill.demo ? (pill.opened ? 1 : 0) : root.reveal)
     }
     Repeater {
@@ -45,8 +46,8 @@ Item {
     Loader {
         id: fx
         anchors.fill: parent
-        active: (!pill.unified || (prefs.effect!==0 && prefs.effect!==3)) && !pill.demo && moving && [0,1,3].includes(prefs.effect) && life.level>0 && (pill.opened ? prefs.expandedAudio : prefs.compactAudio)
-        sourceComponent: ReactiveSkin { fill: skin.color; line: skin.border.color; corner: skin.radius; opacity: skin.opacity }
+        active: (!pill.unified || !pill.waveEffect) && !pill.demo && moving && (pill.waveEffect || prefs.effect===6) && life.level>0 && (pill.opened ? prefs.expandedAudio : prefs.compactAudio)
+        sourceComponent: ReactiveSkin { wave: pill.waveEffect; fill: skin.color; line: skin.border.color; corner: skin.radius; opacity: skin.opacity }
     }
     Repeater {
         model: !pill.demo && root.effects && climate.kind==="Fog" ? 9 : 0

@@ -1,4 +1,4 @@
-﻿#include "PowerService.h"
+#include "PowerService.h"
 #include "BatteryReader.h"
 #include <QtConcurrent/QtConcurrentRun>
 #include <windows.h>
@@ -24,6 +24,12 @@ static QString perform(int action){
     return ok?QString():error(code);
 }
 PowerService::PowerService(bool test):testing(test){
+    shutdownDelay.setSingleShot(true);
+    shutdownDelay.setTimerType(Qt::PreciseTimer);
+    connect(&shutdownDelay,&QTimer::timeout,this,[this]{
+        emit actionChanged();
+        runAction(0);
+    });
     connect(&timer,&QTimer::timeout,this,&PowerService::sample);
     connect(&reader,&QFutureWatcherBase::finished,this,[this]{
         stats=reader.result();
@@ -51,7 +57,32 @@ void PowerService::execute(int action){
     executing=true;
     feedback=QStringList{"Shutting down…","Restarting…","Sleeping…","Hibernating…","Locking…"}[action];
     emit actionChanged();
-    QTimer::singleShot(420,this,[this,action]{
-        operation.setFuture(QtConcurrent::run(perform,action));
-    });
+    QTimer::singleShot(420,this,[this,action]{runAction(action);});
 }
+
+void PowerService::quickShutdown(){
+    if(executing) return;
+    executing=true;
+    feedback=QStringLiteral("Shutting down");
+    shutdownDelay.start(2000);
+    emit actionChanged();
+}
+
+void PowerService::cancelShutdown(){
+    if(!shutdownDelay.isActive()) return;
+    shutdownDelay.stop();
+    executing=false;
+    feedback.clear();
+    emit actionChanged();
+}
+
+void PowerService::runAction(int action){
+    if(testing){
+        executing=false;
+        feedback=QStringLiteral("Test mode");
+        emit actionChanged();
+        return;
+    }
+    operation.setFuture(QtConcurrent::run(perform,action));
+}
+

@@ -26,7 +26,7 @@ Rectangle {
                 required property int index
                 required property string modelData
                 width: parent.width
-                visible: (modelData+" "+["color accent style opacity radius theme","position monitor dock","hover animation browser peek hide application transparency","clock weather character","energy gaming profile","shortcut startup","version"][index]).toLowerCase().includes(query.text.toLowerCase())
+                visible: (modelData+" "+["color accent style opacity radius theme","position monitor dock","hover animation browser peek hide application transparency quick shutdown power","clock weather character","energy gaming profile","shortcut startup","version"][index]).toLowerCase().includes(query.text.toLowerCase())
                 Text {
                     visible: !query.text && (index===0 || index===3)
                     text: index===0 ? "PERSONALIZATION" : "SYSTEM"

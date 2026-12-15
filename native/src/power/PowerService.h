@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <QTimer>
 #include <QFutureWatcher>
 #include <QVariantMap>
@@ -8,7 +8,9 @@ class PowerService:public QObject {
     Q_PROPERTY(QVariantList history READ history NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY actionChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY actionChanged)
-    QTimer timer;
+    Q_PROPERTY(bool canCancelShutdown READ canCancelShutdown NOTIFY actionChanged)
+    QTimer timer, shutdownDelay;
+    void runAction(int action);
     QFutureWatcher<QVariantMap> reader;
     QFutureWatcher<QString> operation;
     QVariantMap stats;
@@ -24,6 +26,9 @@ public:
     bool busy() const {return executing;}
     Q_INVOKABLE void monitor(bool visible,int seconds);
     Q_INVOKABLE void execute(int action);
+    bool canCancelShutdown() const { return shutdownDelay.isActive(); }
+    Q_INVOKABLE void quickShutdown();
+    Q_INVOKABLE void cancelShutdown();
 signals:
     void changed();
     void actionChanged();

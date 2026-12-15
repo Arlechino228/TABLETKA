@@ -1,4 +1,4 @@
-﻿import QtQuick
+import QtQuick
 Item {
     id: board
     property color ink
@@ -57,7 +57,15 @@ Item {
                         font.pixelSize: 13; color: board.muted }
                 }
             }
-            TimerCard { width: 200; ink: board.ink; muted: board.muted }
+            Column {
+                width: 200; spacing: 24
+                TimerCard { width: parent.width; ink: board.ink; muted: board.muted }
+                Loader {
+                    width: parent.width
+                    active: prefs.quickShutdown
+                    sourceComponent: QuickShutdown {}
+                }
+            }
         }
     }
     Component { id: player; MusicPlayer { ink: board.ink } }
@@ -65,7 +73,6 @@ Item {
     Component {
         id: weatherPage
         WeatherPage {
-            onHome: board.select(0)
             onChangeCity: { root.page=3; board.configure() }
         }
     }
@@ -96,3 +103,4 @@ Item {
         }
     }
 }
+

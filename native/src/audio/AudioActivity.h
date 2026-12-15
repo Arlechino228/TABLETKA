@@ -12,8 +12,8 @@ struct PlaybackHint {
         if(system) return Activity::SystemSound;
         exe=exe.toLower();
         if(exe.isEmpty() || exclude.contains(exe)) return Activity::Unknown;
-        if(include.contains(exe)) return Activity::Music;
         if(exe=="telegram.exe" || exe=="shellexperiencehost.exe") return Activity::Notification;
+        if(include.contains(exe)) return Activity::Music;
         if(exe.startsWith("discord") || exe=="teams.exe" || exe=="ms-teams.exe" ||
            exe=="zoom.exe" || exe=="whatsapp.exe" || exe=="skype.exe") return Activity::Communication;
         const auto stem=QFileInfo(exe).completeBaseName();

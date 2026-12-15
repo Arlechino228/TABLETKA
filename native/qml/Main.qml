@@ -191,6 +191,7 @@ Window {
         property int priority: 0
         property bool deferred: false
         property bool holdPower: true
+        property bool quickShutdown: true
         property int sampleSeconds: 5
         property bool batteryIcon: true
         property int avatar: 0

@@ -1,15 +1,13 @@
-﻿import QtQuick
+import QtQuick
 Item {
     id: weatherPage
     signal changeCity()
-    signal home()
     readonly property var w: prefs.weather ? forecast.data : ({})
     readonly property color ink: "#f0f6fc"
     readonly property color dim: "#b1c2d1"
-    PillButton { id: back; label: "Home"; onClicked: weatherPage.home() }
-    Text { x: back.width+10; y: 1; width: 430; elide: Text.ElideRight; text: forecast.location || "Weather"; color: board.ink; font.pixelSize: 20 }
+    Text { y: 1; width: Math.max(0,weatherActions.x-12); elide: Text.ElideRight; text: forecast.location || "Weather"; color: board.ink; font.pixelSize: 20 }
     Row {
-        anchors.right: parent.right; spacing: 6
+        id: weatherActions; anchors.right: parent.right; spacing: 6
         PillButton { objectName: "changeCity"; label: "Change city"; onClicked: weatherPage.changeCity() }
         PillButton { label: forecast.busy ? "Updating…" : "Refresh"; enabled: prefs.weather && !!forecast.location && !forecast.busy; onClicked: forecast.refresh() }
     }

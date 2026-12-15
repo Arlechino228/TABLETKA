@@ -21,6 +21,7 @@
 #include "../../tests/interaction.h"
 #include "../../tests/edges.h"
 #include "../../tests/smart.h"
+#include "../../tests/refinement.h"
 #include "../../tests/calendar.h"
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -82,10 +83,12 @@ int main(int argc,char **argv){
     bool liveBrowser=app.arguments().contains("--smart-browser-test");
     bool persistTest=app.arguments().contains("--smart-persistence-test");
     bool smartTest=app.arguments().contains("--smart-test");
-    bool interaction=liveBrowser || persistTest || smartTest || updateBannerTest || calendarTest || controlsTest || audioEdge || edgeTest || livingTest || dynamicTest || settingsTest || app.arguments().contains("--hover-test");
+    bool refinement=app.arguments().contains("--refinement-test");
+    bool interaction=refinement || liveBrowser || persistTest || smartTest || updateBannerTest || calendarTest || controlsTest || audioEdge || edgeTest || livingTest || dynamicTest || settingsTest || app.arguments().contains("--hover-test");
     bool packagedTest=app.arguments().contains("--smoke-test");
     const bool preview=app.arguments().contains("--updates-preview");
-    bool smoke=preview || interaction || packagedTest || app.arguments().contains("--smoke");
+    const bool uiPreview=app.arguments().contains("--ui-preview");
+    bool smoke=uiPreview || preview || interaction || packagedTest || app.arguments().contains("--smoke");
     HANDLE instance=nullptr;
     if(!smoke){
         instance=CreateMutexW(nullptr,FALSE,L"Local\\TabletkaNative.TABLETKA");
@@ -175,7 +178,7 @@ int main(int argc,char **argv){
     engine.rootContext()->setContextProperty("presets",&presets);
     engine.rootContext()->setContextProperty("updateService",updateService);
     engine.rootContext()->setContextProperty("desktop",&desktop);
-    engine.rootContext()->setContextProperty("testing",smoke);
+    engine.rootContext()->setContextProperty("testing",smoke && !uiPreview);
     engine.rootContext()->setContextProperty("interaction",interaction);
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if(engine.rootObjects().isEmpty()) return 1;
@@ -263,7 +266,8 @@ int main(int argc,char **argv){
     }
     if(interaction){
         auto island=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
-        if(liveBrowser) testBrowser(island,desktop);
+        if(refinement) testRefinement(island,powerService);
+        else if(liveBrowser) testBrowser(island,desktop);
         else if(persistTest) return testPersistence(island,temp.path());
         else if(smartTest) testSmart(island);
         else if(calendarTest) testCalendar(island,reminders);
@@ -336,7 +340,9 @@ int main(int argc,char **argv){
             probe->start(3000);
         }
         else if(audioEdge){
-            reactive.configure(true,45,6,.45);
+            if(qEnvironmentVariableIsSet("TABLETKA_TEST_PLAYER"))
+                reactive.rules(qEnvironmentVariable("TABLETKA_TEST_PLAYER"),{});
+            reactive.configure(true,30,2,.65);
             testPlaybackEdges(island);
         }
         else if(edgeTest){
@@ -375,7 +381,14 @@ int main(int argc,char **argv){
     QObject::connect(&tray,&QSystemTrayIcon::activated,&desktop,[&](auto reason){
         if(reason==QSystemTrayIcon::Trigger) emit desktop.preferences();
     });
-    if(!smoke && QSystemTrayIcon::isSystemTrayAvailable()) tray.show();
+    if(uiPreview){
+        tray.setToolTip("TABLETKA UI preview");
+        auto root=engine.rootObjects().first();
+        root->setProperty("title","TABLETKA UI preview");
+        root->findChild<QObject*>("preferences")->setProperty("autoExpand",false);
+        root->setProperty("expanded",true);
+    }
+    if((!smoke || uiPreview) && QSystemTrayIcon::isSystemTrayAvailable()) tray.show();
 #ifdef TABLETKA_SIGNED_UPDATES
     if(auto updater=qobject_cast<AppUpdater*>(updateService)){
         auto suspendUpdates = [&desktop,updater]{ updater->setSuspended(desktop.suspended()); };
@@ -386,7 +399,7 @@ int main(int argc,char **argv){
         });
     }
 #endif
-    if(smoke){
+    if(smoke && !uiPreview){
         auto root=engine.rootObjects().first();
         auto timer=new QTimer(&app);
         QObject::connect(timer,&QTimer::timeout,&app,[root,i=0]() mutable {

@@ -1,4 +1,4 @@
-﻿#include "ReactiveAudio.h"
+#include "ReactiveAudio.h"
 #include <winrt/base.h>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
@@ -130,7 +130,8 @@ void ReactiveAudio::record(int token,int fps){
             PlaybackHint current;
             {std::lock_guard lock(guardHint); current=hint;}
             auto pid=mediaSession(sessions.get(),current,previous);
-            if(pid && pid==previous && now-lastCheck<750) confirmed=now;
+            if(!pid || pid!=previous) confirmed=0;
+            else if(now-lastCheck<750) confirmed=now;
             previous=pid;
             lastCheck=now;
         }
@@ -187,7 +188,7 @@ void ReactiveAudio::record(int token,int fps){
             ++packets;
             frames+=n;
             if(frames>=int(fmt->nSamplesPerSec)/fps){
-                frames=0;
+                frames%=int(fmt->nSamplesPerSec)/fps;
                 std::rotate_copy(ring.begin(),ring.begin()+index,ring.end(),pcm.begin());
                 Audio::Bands raw{};
                 if(eligible() && std::any_of(pcm.begin(),pcm.end(),[](float s){return std::abs(s)>.00001f;})){
@@ -204,12 +205,16 @@ void ReactiveAudio::record(int token,int fps){
 }
 void ReactiveAudio::apply(Audio::Bands raw){
     double before=peak; peak=0;
+    const double step=decay.isActive() ? .96 : 30./std::max(quality,10);
+    const double attack=std::pow(blend*.55,step);
+    const double release=std::pow(.5+.5*blend,step);
     for(int i=0;i<Audio::count;i++){
         auto &v=values[i];
         double target=std::min(1.,std::sqrt(raw[i]*gain)*(i<7?1.45:1.));
-        double b=target>v?blend*.55:blend;
+        // Preserve the same attack/release time at 15, 30 and 60 fps.
+        double b=target>v ? attack : release;
         v=float(v*b+target*(1-b));
-        if(v<.002) v=0;
+        if(v<.003) v=0;
         peak=qMax(peak,double(v));
     }
     if(!peak) decay.stop();

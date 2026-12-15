@@ -74,6 +74,7 @@ Column {
         Label { text: "Prioritize" }
         Choice { options: ["System","Notifications","Music"]; current: prefs.priority; onPick: v=>prefs.priority=v }
         SwitchRow { title: "Queue recent events during fullscreen"; checked: prefs.deferred; onToggle: prefs.deferred=!prefs.deferred }
+        SwitchRow { title: "Show Quick Shutdown on Home"; checked: prefs.quickShutdown; onToggle: prefs.quickShutdown=!prefs.quickShutdown }
         Label { text: "Power confirmation" }
         Choice { options: ["Hold to confirm","Confirm button"]; current: prefs.holdPower ? 0 : 1; onPick: v=>prefs.holdPower=v===0 }
     }
