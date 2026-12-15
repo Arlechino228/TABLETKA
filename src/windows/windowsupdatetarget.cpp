@@ -16,7 +16,7 @@ UpdateTarget windowsUpdateTarget()
     const auto installation = mode == QStringLiteral("inno")
         ? QObject::tr("Inno Setup installation")
         : mode == QStringLiteral("portable") ? QObject::tr("Portable installation")
-                                             : QObject::tr("External or build-tree installation");
+                                             : QObject::tr("Local Development");
     UpdateTarget target{QFileInfo::exists(application.filePath(helper)) ? mode : QString{},
                         Update::packageName(mode), installation, state, {}, {}, {}};
     if (!target.asset.isEmpty()) {

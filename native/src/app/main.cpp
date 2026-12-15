@@ -62,15 +62,17 @@ int main(int argc,char **argv){
     app.setApplicationName("TABLETKA");
     app.setQuitOnLastWindowClosed(false);
     bool settingsTest=app.arguments().contains("--settings-test");
+    bool updateBannerTest=app.arguments().contains("--update-banner-test");
     bool dynamicTest=app.arguments().contains("--dynamic-test");
     bool livingTest=app.arguments().contains("--living-test");
     bool edgeTest=app.arguments().contains("--edge-test");
     bool audioEdge=app.arguments().contains("--audio-edge-test");
     bool controlsTest=app.arguments().contains("--connectivity-test");
     bool calendarTest=app.arguments().contains("--calendar-test");
-    bool interaction=calendarTest || controlsTest || audioEdge || edgeTest || livingTest || dynamicTest || settingsTest || app.arguments().contains("--hover-test");
+    bool interaction=updateBannerTest || calendarTest || controlsTest || audioEdge || edgeTest || livingTest || dynamicTest || settingsTest || app.arguments().contains("--hover-test");
     bool packagedTest=app.arguments().contains("--smoke-test");
-    bool smoke=interaction || packagedTest || app.arguments().contains("--smoke");
+    const bool preview=app.arguments().contains("--updates-preview");
+    bool smoke=preview || interaction || packagedTest || app.arguments().contains("--smoke");
     HANDLE instance=nullptr;
     if(!smoke){
         instance=CreateMutexW(nullptr,FALSE,L"Local\\TabletkaNative.TABLETKA");
@@ -91,10 +93,12 @@ int main(int argc,char **argv){
     if(!QSslSocket::supportsSsl()) qWarning("HTTPS unavailable");
     QObject *updateService=nullptr;
 #ifdef TABLETKA_SIGNED_UPDATES
-    if(!smoke && !bench){
+    if((!smoke || preview) && !bench){
         // Keep the installed updater's state directory across the UI migration.
         app.setOrganizationName(QString());
-        auto updater=new AppUpdater(nullptr,QByteArray::fromHex(QByteArrayLiteral(TABLETKA_UPDATE_KEY)),windowsUpdateTarget(),&app);
+        auto target=windowsUpdateTarget();
+        if(preview) target.stateDirectory=temp.path();
+        auto updater=new AppUpdater(nullptr,QByteArray::fromHex(QByteArrayLiteral(TABLETKA_UPDATE_KEY)),target,&app);
         app.setOrganizationName("TabletkaNative");
         updateService=updater;
     }
@@ -162,6 +166,26 @@ int main(int argc,char **argv){
     engine.rootContext()->setContextProperty("interaction",interaction);
     engine.load(QUrl("qrc:/qml/Main.qml"));
     if(engine.rootObjects().isEmpty()) return 1;
+    if(app.arguments().contains("--updates") || app.arguments().contains("--updates-preview")){
+        engine.rootObjects().first()->setProperty("page",6);
+        emit desktop.preferences();
+    }
+    if(preview){
+        if(app.arguments().contains("--check")){
+            QMetaObject::invokeMethod(updateService,"check");
+        }
+        QTimer::singleShot(app.arguments().contains("--check") ? 10000 : 1800,&app,[&app]{
+            for(auto window:app.allWindows()){
+                auto view=qobject_cast<QQuickWindow*>(window);
+                if(view && view->objectName()=="settings" && view->grabWindow().save(app.arguments().contains("--check") ? "updates-check.png" : "updates-preview.png")){
+                    app.exit(errors ? 2 : 0);
+                    return;
+                }
+            }
+            app.exit(1);
+        });
+        return app.exec();
+    }
     if(packagedTest){
         auto window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         if(!window)return 1;
@@ -303,6 +327,7 @@ int main(int argc,char **argv){
             testEdges(island);
         }
         else if(livingTest) testLiving(island);
+        else if(updateBannerTest) testUpdateBanner(island,&events);
         else if(dynamicTest) testDynamic(island,&events);
         else if(settingsTest) testSettings(island);
         else testHover(island);
@@ -335,8 +360,11 @@ int main(int argc,char **argv){
     if(!smoke && QSystemTrayIcon::isSystemTrayAvailable()) tray.show();
 #ifdef TABLETKA_SIGNED_UPDATES
     if(auto updater=qobject_cast<AppUpdater*>(updateService)){
-        QObject::connect(updater,&AppUpdater::updateAvailable,&tray,[&](const QString &version){
-            if(tray.isVisible())tray.showMessage("TABLETKA "+version,"Open Settings > Updates to review this version.");
+        auto suspendUpdates = [&desktop,updater]{ updater->setSuspended(desktop.suspended()); };
+        suspendUpdates();
+        QObject::connect(&desktop,&Desktop::changed,updater,suspendUpdates);
+        QObject::connect(updater,&AppUpdater::updateAvailable,&events,[&](const QString &version){
+            events.post("update", "TABLETKA Update Available    " + version, 3, "bell");
         });
     }
 #endif

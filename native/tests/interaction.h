@@ -219,6 +219,35 @@ inline void testDynamic(QQuickWindow *window,EventManager *events){
     timer->start(590);
 }
 
+inline void testUpdateBanner(QQuickWindow *window,EventManager *events){
+    auto timer=new QTimer(window);
+    QObject::connect(timer,&QTimer::timeout,window,[=,i=0,base=0]() mutable {
+        auto check=[&](const QString &name){return visibleItem(window->contentItem(),name)!=nullptr;};
+        auto click=[&](const QString &name){return clickButton(window,name);};
+        auto capture=[&](QString tag){window->grabWindow().save(QCoreApplication::applicationDirPath()+"/adaptive-"+tag+".png");};
+        int w=window->width();
+        switch(i++){
+        case 0:
+            base=w;
+            events->post("update","TABLETKA Update Available    1.2.0-dev.7",3,"bell");
+            break;
+        case 1:
+            if(!check("compactEvent") || w<=base) return QCoreApplication::exit(48);
+            capture("update");
+            if(!click("updateAction")) return QCoreApplication::exit(49);
+            break;
+        case 2:
+            qInfo("Update banner page=%d, active=%d",window->property("page").toInt(),check("compactEvent"));
+            if(window->property("page").toInt()!=6) return QCoreApplication::exit(50);
+            if(events->current().value("type")=="update") return QCoreApplication::exit(52);
+            for(auto view:QApplication::allWindows())
+                if(view->objectName()=="settings" && view->isVisible()) return QCoreApplication::exit(0);
+            return QCoreApplication::exit(51);
+        }
+    });
+    timer->start(900);
+}
+
 inline void testLiving(QQuickWindow *window){
     auto timer=new QTimer(window);
     QObject::connect(timer,&QTimer::timeout,window,[window,i=0]() mutable {

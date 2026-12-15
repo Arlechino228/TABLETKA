@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory)][string]$QtRoot,
     [Parameter(Mandatory)][string]$Deps,
     [Parameter(Mandatory)][string]$InnoCompiler,
-    [string]$Version = '1.2.0-dev.6',
+    [string]$Version = '1.2.0-dev.7',
     [string]$UpdatePublicKey,
     [string]$OutputDirectory = 'dist/windows'
 )
@@ -44,7 +44,7 @@ Invoke-Checked cmake @('-S', $root, '-B', $build, '-G', 'Ninja', '-DCMAKE_BUILD_
     "-DTABLETKA_VERSION=$Version", "-DTABLETKA_UPDATE_PUBLIC_KEY=$UpdatePublicKey")
 Invoke-Checked cmake @('--build', $build, '--parallel', '4')
 Invoke-Checked ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error',
-    '-R', '^(cpp_updateverification|reminders|events|audio|forecast|countdown|lyrics|policy|loopback)$')
+    '-R', '^(cpp_updateverification|cpp_updateclient|reminders|events|audio|forecast|countdown|lyrics|policy|loopback)$')
 
 # Use a fresh staging directory so removed plugins cannot leak from earlier builds.
 $staging = Join-Path $build ([guid]::NewGuid().ToString())

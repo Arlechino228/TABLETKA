@@ -3,6 +3,7 @@
 #include "updateverification.h"
 #include <QCryptographicHash>
 #include <QFile>
+#include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -26,6 +27,9 @@ struct UpdateTarget {
 class AppUpdater : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QString published MEMBER m_published NOTIFY changed)
+    Q_PROPERTY(double speed MEMBER m_speed NOTIFY changed)
+    Q_PROPERTY(bool newer MEMBER m_newer NOTIFY changed)
     Q_PROPERTY(QString currentVersion READ currentVersion CONSTANT)
     Q_PROPERTY(QString availableVersion MEMBER m_version NOTIFY changed)
     Q_PROPERTY(QString notes MEMBER m_notes NOTIFY changed)
@@ -52,7 +56,7 @@ class AppUpdater : public QObject
 public:
     AppUpdater(QNetworkAccessManager *transport, QByteArray key, UpdateTarget target, QObject *parent = nullptr);
     QString currentVersion() const;
-    bool canDownload() const { return canInstall() && m_package.size > 0 && !m_busy && !m_ready; }
+    bool canDownload() const { return m_newer && m_package.size > 0 && !m_busy && !m_ready; }
     bool canInstall() const { return !m_target.mode.isEmpty(); }
     bool automaticCheck() const;
     bool automaticDownload() const;
@@ -65,6 +69,7 @@ public:
     QVariantList history() const;
     bool canRollback() const;
     int interval() const;
+    void setSuspended(bool value);
     void setInterval(int hours);
     bool notifications() const;
     int channel() const;
@@ -96,6 +101,14 @@ private:
     void clearOffer();
     void startHelper(const QString &action);
 
+    void offerActions();
+    void pollIfDue();
+    bool m_suspended = false;
+    bool m_pending = false;
+    bool m_newer = false;
+    QElapsedTimer m_elapsed;
+    double m_speed = 0;
+    QString m_published;
     QSettings m_settings;
     QNetworkAccessManager *m_network;
     const QByteArray m_key;

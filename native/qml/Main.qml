@@ -98,7 +98,7 @@ Window {
         onHoveredChanged: {
             if (hovered) {
                 closeTimer.stop()
-                if (!root.expanded && prefs.autoExpand) {
+                if (!root.expanded && prefs.autoExpand && root.notice.type!=="update") {
                     if(root.phase>0) root.expanded=true
                     else openTimer.restart()
                 }
@@ -333,6 +333,18 @@ Window {
             columnMode: root.vertical
             onToggle: if (!prefs.autoExpand) root.expanded = !root.expanded
             onConfigure: desktop.preferences()
+        }
+    }
+    MouseArea {
+        anchors.fill: parent
+        z: 11
+        objectName: "updateAction"
+        enabled: root.banner && root.notice.type==="update"
+        cursorShape: Qt.PointingHandCursor
+        onPressed: {
+            root.page=6
+            desktop.preferences()
+            events.clear("update")
         }
     }
     Precipitation {}

@@ -10,12 +10,12 @@ on:
       version:
         description: Build version without v
         type: string
-        default: '1.2.0-dev.6'
+        default: '1.2.0-dev.7'
   workflow_call:
     inputs:
       version:
         type: string
-        default: '1.2.0-dev.6'
+        default: '1.2.0-dev.7'
 
 permissions:
   contents: read
@@ -42,7 +42,7 @@ jobs:
       - name: Build, test and package
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
-          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.2.0-dev.6' }}
+          TABLETKA_RELEASE_VERSION: ${{ inputs.version || '1.2.0-dev.7' }}
         run: |
           $ErrorActionPreference = 'Stop'
           ./packaging/windows/native.ps1 -Version $env:TABLETKA_RELEASE_VERSION

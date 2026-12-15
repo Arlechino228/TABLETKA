@@ -60,6 +60,9 @@ int Version::compare(const Version &other) const
     }
     if (pre.isEmpty() != other.pre.isEmpty())
         return pre.isEmpty() ? 1 : -1;
+    // TABLETKA promotes dev builds to beta before the stable release.
+    if (!pre.isEmpty() && !other.pre.isEmpty() && channel() != other.channel())
+        return other.channel() - channel();
     for (qsizetype i = 0; i < qMin(pre.size(), other.pre.size()); ++i) {
         const auto &left = pre.at(i);
         const auto &right = other.pre.at(i);
@@ -142,7 +145,9 @@ QString selectRelease(const QJsonArray &releases, const Version &current, int ch
         const auto release = item.toObject();
         const auto tag = release.value("tag_name").toString();
         const auto candidate = Version::parse(tag);
-        if (!eligible(candidate, best, channel) || release.value("draft").toBool()
+        if (!candidate.valid() || (!candidate.pre.isEmpty() && !QStringList{"dev","beta","rc"}.contains(candidate.pre.first()))
+            || candidate.channel() > channel
+            || (best.valid() && candidate.compare(best) <= 0) || release.value("draft").toBool()
             || (candidate.channel() == 0 && release.value("prerelease").toBool()))
             continue;
         QSet<QString> names;

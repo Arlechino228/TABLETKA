@@ -20,13 +20,6 @@ const auto repository = QStringLiteral("Arlechino228/TABLETKA");
 const auto manifestName = QStringLiteral("TABLETKA-update.json");
 const auto signatureName = QStringLiteral("TABLETKA-update.sig");
 
-QString settingsPath(const QString &file)
-{
-    const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-    QDir().mkpath(directory);
-    return QDir(directory).filePath(file);
-}
-
 bool writeFile(const QString &path, const QByteArray &bytes)
 {
     QFile file(path);
@@ -35,28 +28,25 @@ bool writeFile(const QString &path, const QByteArray &bytes)
 }
 
 AppUpdater::AppUpdater(QNetworkAccessManager *transport, QByteArray key, UpdateTarget target, QObject *parent)
-    : QObject(parent), m_settings(settingsPath(QStringLiteral("updater.ini")), QSettings::IniFormat),
+    : QObject(parent), m_settings(QDir(target.stateDirectory).filePath("updater.ini"), QSettings::IniFormat),
       m_network(transport ? transport : new QNetworkAccessManager(this)), m_key(std::move(key)),
       m_target(std::move(target))
 {
-    const auto records = history();
-    m_status = records.isEmpty() ? QString{} : records.last().toMap().value("status").toString();
-    if (m_key.size() != 32)
-        m_status = tr("This build has no trusted update signing key. Install a build configured with the release public key.");
-    if (m_target.start && m_key.size() == 32) {
-        QTimer::singleShot(std::chrono::seconds(3), this, [this] {
-            const auto records = history();
-            if (!m_busy && m_status.isEmpty() && !records.isEmpty())
-                m_status = records.last().toMap().value("status").toString();
+    QDir().mkpath(m_target.stateDirectory);
+    m_status = tr("Ready to check");
+    const auto readResult = [this] {
+        const auto records = history();
+        if (m_busy || records.isEmpty() || m_status != tr("Ready to check"))
+            return;
+        const auto result = records.last().toMap().value("status").toString();
+        if (result == "failed" || result == "rolled-back") {
+            m_status = tr("Installation failed");
             Q_EMIT changed();
-        });
-    }
-    const auto poll = [this] {
-        const auto last = m_settings.value(QStringLiteral("checked")).toDateTime();
-        if (automaticCheck() && m_key.size() == 32
-            && (!last.isValid() || last.secsTo(QDateTime::currentDateTimeUtc()) >= interval() * 3600))
-            check();
+        }
     };
+    readResult();
+    QTimer::singleShot(3000, this, readResult);
+    const auto poll = [this] { pollIfDue(); };
     connect(&m_timer, &QTimer::timeout, this, poll);
     m_timer.start(std::chrono::hours(1));
     QTimer::singleShot(std::chrono::seconds(30), this, poll);
@@ -114,7 +104,7 @@ void AppUpdater::setChannel(int value)
     if (!m_busy && value != channel()) {
         clearOffer();
         set(QStringLiteral("channel"), qBound(0, value, 2));
-        if (automaticCheck())
+        if (automaticCheck() && !m_suspended)
             check();
     }
 }
@@ -136,13 +126,16 @@ void AppUpdater::clearOffer()
     m_tag.clear();
     m_version.clear();
     m_notes.clear();
-    m_status.clear();
+    m_status = tr("Ready to check");
+    m_speed = 0;
+    m_pending = m_newer = false;
+    m_published.clear();
     Q_EMIT changed();
 }
 
 void AppUpdater::fail(const QString &message)
 {
-    m_status = m_cancelled ? tr("Cancelled.") : message;
+    m_status = m_cancelled ? tr("Cancelled") : message;
     m_cancelled = false;
     m_busy = false;
     Q_EMIT changed();
@@ -193,9 +186,9 @@ void AppUpdater::get(const QUrl &url, qsizetype limit, std::function<void(QByteA
         }
         if (m_cancelled || reply->error() != QNetworkReply::NoError || bytes->size() > limit
             || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
-            fail(status == 403 || status == 429
+            fail(tr("Connection error - ") + (status == 403 || status == 429
                  ? tr("GitHub denied or rate-limited the request (HTTP %1).").arg(status)
-                 : tr("GitHub update request failed (HTTP %1): %2").arg(status).arg(reply->errorString()));
+                 : tr("GitHub update request failed (HTTP %1): %2").arg(status).arg(reply->errorString())));
             return;
         }
         if (releases && QJsonDocument::fromJson(*bytes).isArray()) {
@@ -222,7 +215,7 @@ void AppUpdater::check()
     }
     m_settings.setValue(QStringLiteral("checked"), QDateTime::currentDateTimeUtc());
     m_busy = true;
-    m_status = tr("Checking for updates…");
+    m_status = tr("Checking for updates");
     Q_EMIT changed();
     get(QUrl(QStringLiteral("https://api.github.com/repos/%1/releases?per_page=100").arg(repository)),
         8 * 1024 * 1024, [this, key](const QByteArray &bytes) {
@@ -231,11 +224,15 @@ void AppUpdater::check()
             fail(tr("GitHub returned an invalid release list."));
             return;
         }
-        m_tag = Update::selectRelease(releases.array(), Update::Version::parse(currentVersion()), channel(), m_target.asset);
+        m_tag = Update::selectRelease(releases.array(), {}, channel(), m_target.asset);
         if (m_tag.isEmpty()) {
-            const QStringList channels{tr("Stable"), tr("Beta"), tr("Development")};
-            fail(tr("No compatible newer release was found on the %1 channel.").arg(channels.at(channel())));
+            fail(tr("No compatible signed Windows x64 release found."));
             return;
+        }
+        for (const auto &item : releases.array()) {
+            const auto release = item.toObject();
+            if (release.value("tag_name").toString() == m_tag)
+                m_published = release.value("published_at").toString().left(10);
         }
         const auto version = m_tag.startsWith(QLatin1Char('v')) ? m_tag.mid(1) : m_tag;
         get(Update::assetUrl(m_tag, manifestName), 64 * 1024, [this, version, key](QByteArray manifest) {
@@ -254,18 +251,49 @@ void AppUpdater::check()
                 m_version = version;
                 m_notes = QJsonDocument::fromJson(manifest).object().value(QStringLiteral("notes")).toString();
                 m_busy = false;
-                m_status = canInstall() ? tr("An update is available.")
-                                       : tr("Use your existing package manager or installation method to update.");
+                m_newer = Update::eligible(Update::Version::parse(version),
+                                           Update::Version::parse(currentVersion()), channel());
+                m_status = m_newer ? tr("Update available") : tr("You're up to date");
+                m_pending = m_newer;
                 Q_EMIT changed();
-                if (notifications() && m_settings.value(QStringLiteral("lastNotified")).toString() != m_tag) {
-                    m_settings.setValue(QStringLiteral("lastNotified"), m_tag);
-                    Q_EMIT updateAvailable(m_version);
-                }
-                if (automaticDownload() && canInstall())
-                    download();
+                offerActions();
             });
         });
     });
+}
+
+void AppUpdater::setSuspended(bool value)
+{
+    if (m_suspended == value) return;
+    m_suspended = value;
+    if (!value) {
+        offerActions();
+        pollIfDue();
+    }
+}
+
+void AppUpdater::pollIfDue()
+{
+    const auto last = m_settings.value("checked").toDateTime();
+    if (!m_suspended && automaticCheck() && !m_ready && !m_busy && m_key.size() == 32 &&
+        (!last.isValid() || last.secsTo(QDateTime::currentDateTimeUtc()) >= interval() * 3600))
+        check();
+}
+
+void AppUpdater::offerActions()
+{
+    if (!m_pending || m_suspended || m_busy)
+        return;
+    m_pending = false;
+    const auto key = QStringLiteral("notified/") + m_version;
+    if (notifications() && !m_settings.value(key).toBool()
+        && m_settings.value("lastNotified").toString() != m_tag) {
+        m_settings.setValue(key, true);
+        m_settings.setValue("lastNotified", m_tag);
+        Q_EMIT updateAvailable(m_version);
+    }
+    if (automaticDownload())
+        download();
 }
 
 void AppUpdater::download()
@@ -280,7 +308,10 @@ void AppUpdater::download()
     }
     m_busy = true;
     m_progress = 0;
-    m_status = tr("Downloading the signed release package…");
+    m_pending = false;
+    m_speed = 0;
+    m_elapsed.start();
+    m_status = tr("Downloading");
     Q_EMIT changed();
     auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
     auto *reply = request(Update::assetUrl(m_tag, m_target.asset));
@@ -295,6 +326,7 @@ void AppUpdater::download()
             return;
         }
         hash->addData(bytes);
+        m_speed = file->size() * 1000.0 / qMax<qint64>(1, m_elapsed.elapsed());
         m_progress = double(file->size()) / double(m_package.size);
         Q_EMIT changed();
     };
@@ -306,20 +338,29 @@ void AppUpdater::download()
         file->close();
         if (m_cancelled || reply->error() != QNetworkReply::NoError || !flushed || file->property("writeFailed").toBool()
             || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200
-            || size != m_package.size || hash->result() != m_package.digest
-            || !writeFile(m_stage->filePath(manifestName), m_manifest)
-            || !writeFile(m_stage->filePath(signatureName), m_signature)) {
+            || size != m_package.size) {
             m_stage.reset();
             m_progress = 0;
-            fail(tr("Download incomplete or invalid: %1").arg(reply->errorString()));
+            fail(reply->error() != QNetworkReply::NoError ? tr("Connection error - download interrupted")
+                                                         : tr("Incomplete or oversized download"));
             return;
         }
-        m_busy = false;
-        m_ready = true;
-        m_status = canInstall() ? tr("Package verified and ready to install.")
-                               : tr("Package verified. Use your existing installation method.");
+        m_status = tr("Verifying signature");
         Q_EMIT changed();
-
+        QTimer::singleShot(0, this, [this, hash] {
+            if (!Update::verifySignature(m_manifest, m_signature, m_key) || hash->result() != m_package.digest
+                || !writeFile(m_stage->filePath(manifestName), m_manifest)
+                || !writeFile(m_stage->filePath(signatureName), m_signature)) {
+                m_stage.reset();
+                m_progress = 0;
+                fail(tr("Package verification failed"));
+                return;
+            }
+            m_busy = false;
+            m_ready = true;
+            m_status = tr("Ready to install");
+            Q_EMIT changed();
+        });
     });
 }
 
@@ -358,13 +399,13 @@ void AppUpdater::startHelper(const QString &action)
             QString::number(QCoreApplication::applicationPid()), m_stage ? m_stage->path() : QString{},
             m_version, m_tag, QString::number(channel())});
     if (!started) {
-        fail(tr("Could not start the local update helper."));
+        fail(tr("Installation failed"));
         return;
     }
     if (m_stage && action == QLatin1String("install"))
         m_stage->setAutoRemove(false);
     m_busy = true;
-    m_status = tr("Applying changes and restarting TABLETKA…");
+    m_status = tr("Installing");
     Q_EMIT changed();
-    QCoreApplication::quit();
+    QTimer::singleShot(200, qApp, &QCoreApplication::quit);
 }
