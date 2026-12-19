@@ -74,6 +74,20 @@ TestCase {
         compare(W.placeName(null, null), "")
     }
 
+    function test_glyph_conditions() {
+        compare(W.glyphKind(0, 5, false, 5), "sun")
+        compare(W.glyphKind(0, 0, false, 5), "cold")
+        compare(W.glyphKind(0, 32, true, 5), "cold")
+        compare(W.glyphKind(0, 33, true, 5), "sun")
+        compare(W.glyphKind(3, -2, false, 7), "cloud")
+        compare(W.glyphKind(1, 3, false, 37), "wind")
+        compare(W.glyphKind(95), "rain")
+        compare(W.glyphKind(66), "snow")
+        compare(W.glyphKind("sleet"), "snow")
+        compare(W.glyphKind("mist"), "fog")
+        compare(W.glyphKind(112), "unknown")
+    }
+
     function test_describe_codes() {
         compare(W.describe(0).text, "Clear")
         compare(W.describe(2).text, "Partly cloudy")

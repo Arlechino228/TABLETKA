@@ -11,6 +11,7 @@ Item {
     required property string output
     required property rect area
     property rect outputArea: area
+    property int shellPosition: -1
     property real classicGap: 0
     required property real naturalWidth
     required property real naturalHeight
@@ -37,6 +38,7 @@ Item {
             seenApps = [activeApp].concat(seenApps).slice(0, 40)
     }
     readonly property bool available: !!foreground.ready
+    property bool characterPeek: false
     property bool manualHide: false
     property bool miniOverride: false
     property bool interactionOverride: false
@@ -46,14 +48,14 @@ Item {
     readonly property bool hidden: !!target.protected || (!searchOpen && (!!target.browserUnsafe || current.hidden))
     readonly property bool adaptive: current.mode === 4 || previewing
     readonly property bool mini: !settingsOpen && (miniOverride || !!current.mini)
-    readonly property bool passthrough: current.mode === 3 && !interactionOverride && !settingsOpen && !searchOpen
+    readonly property bool passthrough: current.mode === 3 && !current.browserPeek && !interactionOverride && !settingsOpen && !searchOpen
     readonly property int exclusiveZone: current.mode === 2 && !hidden && wayland
                                          ? Math.max(20, Math.min(100, preferences.reservedHeight)) : 0
     readonly property bool reveal: revealTimer.running || settingsOpen
     readonly property var target: S.decide(snapshot(), foreground, output, area, naturalWidth, naturalHeight,
                                            current.position, {
-        settings: settingsOpen, reveal: reveal && !previewing, locked: locked,
-        manualHide: manualHide, playing: playing, outputArea: outputArea, classicGap: classicGap
+        shellPosition: shellPosition, settings: settingsOpen, reveal: reveal && !previewing, locked: locked,
+        characterPeek: characterPeek, manualHide: manualHide, playing: playing, outputArea: outputArea, classicGap: classicGap
     })
 
     Settings {
@@ -139,7 +141,7 @@ Item {
             return
         if (previous.mode !== next.mode || previous.position !== next.position ||
                 previous.width !== next.width || previous.height !== next.height ||
-                previous.hidden !== next.hidden || previous.mini !== next.mini)
+                previous.hidden !== next.hidden || previous.mini !== next.mini || !!previous.browserPeek !== !!next.browserPeek)
             current = next
     }
 
@@ -223,7 +225,7 @@ Item {
             miniOverride = !miniOverride
             break
         case "restore":
-            current = Object.assign({}, current, { position: preferences.position })
+            current = Object.assign({}, current, { position: shellPosition >= 0 ? shellPosition : preferences.position })
             manualHide = false
             revealTimer.interval = 3000
             revealTimer.restart()

@@ -1,4 +1,5 @@
 import QtQuick
+import "logic.js" as L
 import QtQuick.Controls as QQC
 import org.kde.kirigami as Kirigami
 
@@ -44,6 +45,7 @@ Item {
     property var weather: null
     property real availablePanelHeight: height
     property bool reducedMotion: false
+    property bool weatherMotion: false
     property var wifiBackend: null
     signal cityPicked(var place)
     property var calendar: null
@@ -63,7 +65,7 @@ Item {
     }
     // 1-9 and Tab switch tabs; Space plays or pauses; arrows seek. A focused text box keeps its own keys.
     Keys.onPressed: event => {
-        if (panel.powerActive || panel.hardwareActive)
+        if (panel.powerActive || panel.hardwareActive || panel.editingDate)
             return
         const keys = panel.tabKeys
         const at = keys.indexOf(panel.tab)
@@ -189,7 +191,8 @@ Item {
     ]
     // The tabs the keyboard steps through, in order (the ⋯ menu isn't one).
     readonly property var tabKeys: tabList.filter(t => !t.divider && t.key !== "more").map(t => t.key)
-    readonly property bool wantsKeyboard: powerActive || hardwareActive || tab === "wifi" || tab === "weather" || tab === "clipboard" || tab === "notes"
+    readonly property bool editingDate: tab === "home" && !!upNext.day && !!timer?.plannerStore && !hardwareActive && !powerActive
+    readonly property bool wantsKeyboard: editingDate || powerActive || hardwareActive || tab === "wifi" || tab === "weather" || tab === "clipboard" || tab === "notes"
     // Home is shorter than the other tabs; the island shrinks to it. 0 means use the full height.
     readonly property real fitHeight: hardwareActive && hardwareSlot.item ? tabContent.y + hardwareSlot.item.implicitHeight
                                                  : powerActive && powerSlot.item ? tabContent.y + powerSlot.item.implicitHeight
@@ -198,7 +201,7 @@ Item {
                                                  : tab === "home" ? tabContent.y + homeTab.implicitHeight : 0
     readonly property bool hardwareInteracting: hardwareActive && !!hardwareSlot.item?.interacting
     readonly property bool systemInteracting: powerActive && !!powerSlot.item?.interacting
-    readonly property bool typing: (!hardwareActive && !powerActive && (!!wifiSlot.item?.interacting || !!weatherSlot.item?.interacting)) || (hardwareActive && hardwareSlot.item && hardwareSlot.item.interacting) || !hardwareActive && !powerActive && ((clipboardTab.item && clipboardTab.item.typing) || (notesTab.item && notesTab.item.typing) || false)
+    readonly property bool typing: editingDate || (!hardwareActive && !powerActive && (!!wifiSlot.item?.interacting || !!weatherSlot.item?.interacting)) || (hardwareActive && hardwareSlot.item && hardwareSlot.item.interacting) || !hardwareActive && !powerActive && ((clipboardTab.item && clipboardTab.item.typing) || (notesTab.item && notesTab.item.typing) || false)
 
     // "Deleted · Undo" for a few seconds after removing a note, clipboard item.
     // undo() puts it back; expire(), if given, runs once undo is no longer offered.
@@ -292,7 +295,8 @@ Item {
         width: tabsRow.implicitWidth + 8
         height: tabsRow.implicitHeight + 8
         radius: height / 2
-        color: palette.base
+        color: Qt.tint(Qt.alpha(palette.base,.84),Qt.alpha(palette.accent,.08))
+        border.color: Qt.alpha(palette.accent,.24)
 
         Row {
             id: tabsRow
@@ -322,6 +326,8 @@ Item {
 
                     PillButton {
                         id: tabArea
+                        toolbar: true
+                        accentTone: modelData.key === "music" ? "#ff96c4" : modelData.key === "notifications" ? "#ffc975" : palette.accent
                         anchors.fill: parent
                         visible: !modelData.divider
                         quiet: true
@@ -343,6 +349,8 @@ Item {
 
                     Row {
                         id: tabRow
+                        scale: panel.reducedMotion ? 1 : tabArea.down ? .90 : tabArea.hovered ? 1.10 : 1
+                        Behavior on scale { enabled: !panel.reducedMotion; NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
                         visible: !modelData.divider
                         anchors.centerIn: parent
                         spacing: 7 * grow
@@ -351,7 +359,9 @@ Item {
                             width: 15
                             height: 15
                             source: modelData.icon || ""
-                            color: selected || tabArea.hovered || (modelData.key === "more" && panel.menuOpen) ? palette.windowText : palette.placeholderText
+                            scale: panel.reducedMotion || !tabArea.hovered ? 1 : 1.12
+                            Behavior on scale { enabled: !panel.reducedMotion; NumberAnimation { duration: 190; easing.type: Easing.OutBack } }
+                            color: tabArea.hovered && palette.windowText.hslLightness > .5 ? tabArea.accentTone : selected || (modelData.key === "more" && panel.menuOpen) ? palette.windowText : palette.placeholderText
                             isMask: true
                         }
                         Text {
@@ -402,6 +412,18 @@ Item {
     }
     Binding {
         target: quickSlot.item
+        property: "hardware"
+        value: panel.hardwareBackend
+        when: quickSlot.item !== null
+    }
+    Binding {
+        target: quickSlot.item
+        property: "reducedMotion"
+        value: panel.reducedMotion
+        when: quickSlot.item !== null
+    }
+    Binding {
+        target: quickSlot.item
         property: "battery"
         value: panel.batteryBackend
         when: quickSlot.item !== null
@@ -427,6 +449,8 @@ Item {
 
     PillButton {
         id: searchButton
+        toolbar: true
+        accentTone: "#7acfff"
         objectName: "searchButton"
         visible: panel.searchEnabled
         anchors.right: settingsButton.left
@@ -445,6 +469,8 @@ Item {
 
     PillButton {
         id: settingsButton
+        toolbar: true
+        accentTone: "#c7acff"
         objectName: "settingsButton"
         anchors.right: parent.right
         anchors.verticalCenter: tabs.verticalCenter
@@ -482,7 +508,60 @@ Item {
             Column {
                 width: 300
                 spacing: 16
+                Row {
+                    id: health
+                    objectName: "pcSummary"
+                    visible: !panel.player || panel.player.playbackStatus === L.Status.Stopped
+                    width: parent.width; height: 56; spacing: 6
+                    property var sample: ({})
+                    Timer {
+                        interval: 3000
+                        triggeredOnStart: true
+                        running: health.visible && !!panel.timer?.statsReader
+                        repeat: true
+                        onTriggered: health.sample = panel.timer.statsReader()
+                    }
+                    Repeater {
+                        model: ["Uptime", "CPU", "RAM"]
+                        Rectangle {
+                            required property string modelData
+                            required property int index
+                            width: index ? 87 : 114
+                            height: 56; radius: 12
+                            readonly property color tone: index === 0 ? "#c1a3ff" : index === 1 ? "#82caff" : "#74dcb9"
+                            color: Qt.alpha(tone,0.11)
+                            border.color: Qt.alpha(tone,0.20)
+                            scale: tileHover.hovered ? 1.035 : 1
+                            HoverHandler { id: tileHover; blocking: false }
+                            Behavior on scale { enabled: !panel.reducedMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            Rectangle {
+                                anchors.bottom: parent.bottom; anchors.bottomMargin: 4
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: parent.width - 22; height: 2; radius: 1
+                                color: Qt.alpha(parent.tone,0.12)
+                                Rectangle {
+                                    readonly property real sample: health.sample[["minutes","cpu","ram"][index]] || 0
+                                    width: parent.width * (index ? Math.min(100,sample)/100 : sample % 60 / 60)
+                                    height: 2; radius: 1
+                                    color: parent.parent.tone
+                                    Behavior on width { enabled: !panel.reducedMotion; NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
+                                }
+                            }
+                            Column {
+                                anchors.centerIn: parent; spacing: 3
+                                Text { text: modelData; color: palette.placeholderText; font.pixelSize: 11 }
+                                Text {
+                                    readonly property var value: health.sample[["minutes","cpu","ram"][index]]
+                                    text: value === undefined ? "—" : index ? value + "%" : Math.floor(value / 60) + "h " + value % 60 + "m"
+                                    font.pixelSize: 16; font.weight: Font.DemiBold
+                                    color: index === 1 ? "#82caff" : index === 2 ? "#74dcb9" : palette.windowText
+                                }
+                            }
+                        }
+                    }
+                }
                 MusicCard {
+                    visible: !!panel.player && panel.player.playbackStatus !== L.Status.Stopped
                     width: parent.width
                     player: panel.player
                     clock: panel.songClock
@@ -490,13 +569,21 @@ Item {
                     tint: panel.musicTint
                     coverHidden: panel.coverHidden
                 }
-                MonthCalendar {
-                    id: monthCalendar
+                Rectangle {
                     width: parent.width
-                    calendar: panel.calendar
-                    holidays: panel.holidays
-                    observances: panel.observances
-                    onDayPicked: day => upNext.day = day
+                    height: monthCalendar.implicitHeight + 16
+                    radius: 14
+                    color: Qt.alpha(palette.windowText, 0.045)
+                    MonthCalendar {
+                        id: monthCalendar
+                        entries: panel.timer?.entries || ({})
+                        anchors.centerIn: parent
+                        width: parent.width - 20
+                        calendar: panel.calendar
+                        holidays: panel.holidays
+                        observances: panel.observances
+                        onDayPicked: day => upNext.day = day
+                    }
                 }
             }
 
@@ -507,6 +594,7 @@ Item {
                     objectName: "weatherCard"
                     width: parent.width
                     weather: panel.weather
+                    motion: panel.weatherMotion && !panel.reducedMotion
                     detailsEnabled: true
                     onForecastRequested: panel.selectTab("weather")
                 }
@@ -526,12 +614,79 @@ Item {
                 }
             }
 
+            Column {
+                id: diary
+                objectName: "dayEditor"
+                width: 200; spacing: 7
+                visible: panel.editingDate
+                readonly property string key: upNext.day ? Qt.formatDate(upNext.day,"yyyy-MM-dd") : ""
+                readonly property var entry: panel.timer?.entries?.[key]
+                property string warning: ""
+                function reload() {
+                    warning = ""
+                    memo.text = entry?.note || ""
+                    timeField.text = entry?.alarm ? Qt.formatTime(new Date(entry.alarm),"HH:mm") : ""
+                }
+                onKeyChanged: Qt.callLater(reload)
+                onVisibleChanged: if (visible) reload()
+                Row {
+                    width: parent.width
+                    Text {
+                        width: 166; text: upNext.day ? Qt.formatDate(upNext.day,"ddd, d MMM yyyy") : ""
+                        color: palette.windowText; font.bold: true; font.pixelSize: 14
+                    }
+                    ControlButton { iconName:"window-close"; onClicked: upNext.dayCleared() }
+                }
+                QQC.ScrollView {
+                    width: parent.width; height: 88
+                    QQC.TextArea {
+                        id: memo
+                        objectName: "calendarNote"
+                        focusPolicy: Qt.StrongFocus
+                        onPressed: forceActiveFocus()
+                        placeholderText: qsTr("Write a note…")
+                        wrapMode: TextEdit.Wrap
+                        textFormat: TextEdit.PlainText
+                        onTextChanged: if (activeFocus && diary.key && text !== (diary.entry?.note || ""))
+                            panel.timer.saveDay(diary.key,text,diary.entry?.alarm || 0)
+                    }
+                }
+                Text { text: diary.entry?.alarm ? qsTr("Alarm · %1").arg(Qt.formatTime(new Date(diary.entry.alarm),"HH:mm")) : qsTr("Alarm · local time"); color: palette.windowText; font.bold: true }
+                Row {
+                    spacing: 5
+                    QQC.TextField { id: timeField; objectName: "alarmTime"; width: 84; height: 32; placeholderText: "07:30"; maximumLength: 5; onTextEdited: diary.warning = "" }
+                    PillButton {
+                        width: 110; height: 32
+                        text: diary.entry?.alarm ? qsTr("Change") : qsTr("Set alarm")
+                        onClicked: diary.warning = panel.timer.setAlarm(upNext.day,timeField.text) ? "" : qsTr("Use a future time, HH:mm")
+                    }
+                }
+                Text { visible: !!text; width: parent.width; wrapMode: Text.Wrap; text: diary.warning; color: "#ffab80"; font.pixelSize: 11 }
+                PillButton {
+                    visible: !!diary.entry?.alarm
+                    text: qsTr("Remove alarm")
+                    onClicked: { panel.timer.saveDay(diary.key,diary.entry.note,0); timeField.clear(); diary.warning = "" }
+                }
+            }
             Loader {
                 width: 200
-                active: panel.timer !== null
-                sourceComponent: TimerCard {
+                active: panel.timer !== null && !panel.editingDate
+                sourceComponent: Column {
                     width: 200
-                    timer: panel.timer
+                    spacing: 12
+                    TimerCard { width: parent.width; timer: panel.timer }
+                    HoldAction {
+                        id: quickOff
+                        objectName: "quickShutdown"
+                        width: parent.width
+                        visible: !!panel.powerBackend
+                        enabled: !!panel.powerBackend?.actions?.includes("shutdown") && !panel.powerBackend?.busy
+                        icon.name: "system-shutdown"
+                        text: qsTr("Hold to shut down")
+                        reducedMotion: panel.reducedMotion
+                        onCompletedHold: if (panel.tab === "home" && !panel.powerActive && !panel.hardwareActive)
+                            panel.powerBackend.perform("shutdown", true)
+                    }
                 }
             }
         }
@@ -624,6 +779,7 @@ Item {
             anchors.fill: parent
             active: panel.tab === "notifications" && panel.history !== null
             sourceComponent: NotificationsTab {
+                reducedMotion: panel.reducedMotion
                 groups: panel.history.groups
                 lastSeen: panel.history.lastSeen
                 onOpenRequested: (id, entry, origin) => {
@@ -688,6 +844,7 @@ Item {
             }
             sourceComponent: WeatherPage {
                 weather: panel.weather
+                motion: panel.weatherMotion && !panel.reducedMotion
                 onBackRequested: panel.selectTab("home")
                 onCityPicked: place => panel.cityPicked(place)
                 onForecastRequested: url => panel.linkRequested(url)
@@ -726,6 +883,7 @@ Item {
         opacity: panel.powerActive ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
         sourceComponent: SystemPanel {
+            reducedMotion: panel.reducedMotion
             power: panel.powerBackend
             status: panel.batteryBackend
             wifiBackend: panel.wifiBackend

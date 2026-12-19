@@ -58,3 +58,25 @@ function placeName(place, geo) {
 function forecastUrl(lat, lon) {
     return "https://weather.com/weather/tenday/l/" + lat.toFixed(2) + "," + lon.toFixed(2)
 }
+
+function glyphKind(code, temperature, fahrenheit, wind) {
+    if (typeof code === "string") {
+        const state = code.trim().toLowerCase()
+        if (/snow|sleet/.test(state)) return "snow"
+        if (/rain|drizzle|shower|thunder/.test(state)) return "rain"
+        if (/fog|mist/.test(state)) return "fog"
+        if (/wind/.test(state)) return "wind"
+        if (/overcast|cloud/.test(state)) return "cloud"
+        if (!/^(clear|sunny|senin)$/.test(state)) return "unknown"
+        code = 0
+    }
+
+    if (isSnow(code) || code === 56 || code === 57 || code === 66 || code === 67) return "snow"
+    if (effectKind({ code: code }) === "rain" || (code >= 95 && code <= 99)) return "rain"
+    if (code === 45 || code === 48) return "fog"
+    if (code === 3) return "cloud"
+    if ((code === 0 || code === 1 || code === 2) && wind >= 35) return "wind"
+    if (code === 0) return temperature <= (fahrenheit ? 32 : 0) ? "cold" : "sun"
+    if (code === 1 || code === 2) return "partly"
+    return "unknown"
+}

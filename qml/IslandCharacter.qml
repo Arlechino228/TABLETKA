@@ -37,9 +37,33 @@ Item {
             return
         reaction = expression
         reactionTimer.restart()
+        if (canBlink && intensity > 0) cheer.restart()
     }
 
+    property double ambientMs: -1
+    property real hop: 0
+    SequentialAnimation {
+        id: cheer
+        NumberAnimation { target: face; property: "hop"; from: 0; to: 1; duration: 145; easing.type: Easing.OutQuad }
+        NumberAnimation { target: face; property: "hop"; to: -0.28; duration: 160; easing.type: Easing.InQuad }
+        NumberAnimation { target: face; property: "hop"; to: 0; duration: 210; easing.type: Easing.OutBack }
+    }
+    Repeater {
+        model: face.hop > 0 ? 2 : 0
+        Text {
+            required property int index
+            x: index ? face.width - 5 : -2
+            y: (index ? 5 : 10) - face.hop * 5
+            text: face.reaction === "surprised" ? "!" : "✦"
+            color: index ? "#ffda81" : "#90ffed"
+            font.pixelSize: 9
+            opacity: face.hop
+            scale: face.hop
+            z: 5
+        }
+    }
     onCanBlinkChanged: {
+        if (!canBlink) { cheer.stop(); hop = 0 }
         if (canBlink)
             blinkDelay.restart()
         else {
@@ -77,23 +101,26 @@ Item {
         height: 24
         x: (face.width - width) / 2
         y: (face.height - height) / 2 + idle * (face.asleep ? 0.4 : face.profile.idle[1]) * face.intensity
-           - face.profile.beat[0] * face.beat - (face.reaction !== "" && face.moving ? 1.5 : 0)
+           - face.profile.beat[0] * face.beat - face.hop * 2
         scale: (face.width / width) * (1 + face.profile.beat[2] * face.beat + (face.asleep ? -0.10 : 0))
-        rotation: (idle * face.profile.idle[2] * face.intensity + face.profile.beat[1] * face.beat
+        rotation: face.hop * (face.reaction === "happy" ? 11 : -8) + (idle * face.profile.idle[2] * face.intensity + face.profile.beat[1] * face.beat
                    + (face.reaction !== "" && face.moving ? face.profile.idle[2] : 0)) * (face.asleep ? 0.35 : 1)
-        property real idle: 0
+        readonly property real idle: !face.visible || !face.moving || face.intensity <= 0 || face.asleep ? 0
+            : face.ambientMs < 0 ? previewPose : Math.sin(face.ambientMs * 2 * Math.PI * face.speed / face.profile.idle[0])
+        property real previewPose: 0
 
         Behavior on scale {
             enabled: face.moving && face.visible
             NumberAnimation { duration: 130; easing.type: Easing.OutCubic }
         }
 
-        SequentialAnimation on idle {
-            running: face.visible && face.moving && face.intensity > 0
+        // Settings previews and independent shell characters have no island clock.
+        SequentialAnimation on previewPose {
+            running: face.ambientMs < 0 && face.visible && face.moving && face.intensity > 0 && !face.asleep
             loops: Animation.Infinite
-            NumberAnimation { to: 1; duration: face.profile.idle[0] * (face.asleep ? 1.7 : 0.5) / face.speed; easing.type: Easing.InOutSine }
-            NumberAnimation { to: -1; duration: face.profile.idle[0] * (face.asleep ? 1.7 : 0.5) / face.speed; easing.type: Easing.InOutSine }
-            onStopped: rig.idle = 0
+            NumberAnimation { to: 1; duration: face.profile.idle[0] * .5 / face.speed; easing.type: Easing.InOutSine }
+            NumberAnimation { to: -1; duration: face.profile.idle[0] * .5 / face.speed; easing.type: Easing.InOutSine }
+            onStopped: rig.previewPose = 0
         }
 
         Shape {

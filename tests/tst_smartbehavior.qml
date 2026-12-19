@@ -20,6 +20,19 @@ TestCase {
                         "DP-1", area, width ?? 240, 32, current ?? -1, state ?? context)
     }
 
+    function test_browser_character_policy() {
+        const opts = { characterPeek: true }
+        for (const app of ["org.mozilla.firefox", "com.google.Chrome", "app.zen_browser.zen", "com.brave.Browser", "org.kde.falkon", "librewolf"]) {
+            const front = Object.assign({}, browser, {app})
+            const result = decide({}, front, opts)
+            verify(result.browserPeek && result.mini && !result.hidden, app)
+            verify(!decide({}, Object.assign({}, front, {output:"DP-2"}), opts).browserPeek)
+            verify(decide({}, Object.assign({}, front, {fullscreen:true}), opts).protected)
+        }
+        verify(decide({}, Object.assign({}, browser, {app:"custom-app",desktopBrowser:true}), opts).browserPeek)
+        verify(!decide({}, desktop, opts).browserPeek)
+    }
+
     function test_browserIDs_data() {
         return [
             { id: "org.mozilla.firefox.desktop" }, { id: "com.google.Chrome" },

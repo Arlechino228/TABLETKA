@@ -15,6 +15,12 @@ Item {
             tab: "music"
             showQuickButtons: false
             songClock: LivePosition {}
+            hardwareBackend: QtObject {
+                property var data: ({cpuFan:2200,gpuFan:2000})
+                signal fanSpeedsReady(var values)
+                function requestFanSpeeds() { fanSpeedsReady({cpuFan:0,gpuFan:3000}) }
+                function setActive(active) {}
+            }
             powerBackend: QtObject {
                 property var actions: ["shutdown", "restart", "sleep", "lock", "logout"]
                 property var profiles: ["power-saver", "balanced"]
@@ -76,6 +82,26 @@ Item {
         name: "PowerCenter"
         when: windowShown
 
+        function test_toolbar_motion() {
+            const panel = createTemporaryObject(fixture, stage, {showQuickButtons:true})
+            const control = findChild(panel,"qb-hardware")
+            const spin = findChild(panel,"toolbarSpin")
+            verify(spin !== null)
+            tryCompare(spin,"running",true)
+            mouseMove(control,15,15)
+            tryVerify(() => control.scale > 1)
+            panel.hardwareBackend.fanSpeedsReady({cpuFan:0,gpuFan:0})
+            tryCompare(spin,"running",false)
+            panel.hardwareBackend.fanSpeedsReady({cpuFan:2400,gpuFan:0})
+            tryCompare(spin,"running",true)
+            panel.reducedMotion = true
+            tryCompare(spin,"running",false)
+            tryCompare(control,"scale",1)
+            panel.reducedMotion = false
+            panel.hardwareBackend.fanSpeedsReady({})
+            tryCompare(spin,"running",false)
+        }
+
         function test_compact_toolbar_and_system_volume() {
             const panel = createTemporaryObject(fixture, stage, { showQuickButtons: true })
             const system = findChild(panel, "qb-battery")
@@ -115,8 +141,10 @@ Item {
             compare(panel.sound.spotify.volume, spotifyVolume)
             panel.sound.apps = [panel.sound.game]
             tryVerify(() => !findChild(slot, "streamVolume-app:spotify"))
-            mouseClick(findChild(slot, "systemAvailableNetworks"))
-            compare(slot.item.page, "wifi")
+            verify(!findChild(slot, "systemAvailableNetworks"))
+            verify(findChild(slot, "inlineWifi").visible)
+            tryVerify(() => !!findChild(slot, "signalBars"))
+            compare(findChild(slot,"signalBars").bars,4)
             compare(panel.wifiBackend.scans, 1)
             panel.wifiBackend.busy = true
             verify(panel.systemInteracting)
@@ -125,7 +153,7 @@ Item {
             verify(!panel.powerActive)
         }
 
-        function test_toggle_confirmation_and_profiles() {
+        function test_hold_and_profiles() {
             const panel = createTemporaryObject(fixture, stage)
             verify(panel)
             panel.togglePower()
@@ -139,29 +167,39 @@ Item {
 
             const shutdown = findChild(slot, "power-shutdown")
             const sleep = findChild(slot, "power-sleep")
-            const confirm = findChild(slot, "power-confirm")
+            verify(!findChild(slot,"power-confirm"))
             verify(!findChild(slot, "power-hibernate").enabled)
             verify(!findChild(slot, "profile-performance").enabled)
             mouseClick(shutdown)
             compare(panel.powerBackend.calls.length, 0)
-            verify(confirm.visible)
-            mouseClick(findChild(slot, "power-cancel"))
-            compare(panel.powerBackend.calls.length, 0)
-            mouseClick(shutdown)
-            mouseClick(confirm)
+            mousePress(shutdown)
+            wait(250)
+            verify(shutdown.progress > 0)
+            mouseRelease(shutdown)
+            compare(shutdown.progress,0)
+            compare(panel.powerBackend.calls.length,0)
+            mousePress(shutdown)
+            tryCompare(shutdown,"progress",1,2300)
+            mouseRelease(shutdown)
             compare(panel.powerBackend.calls, [["shutdown", true]])
-            mouseClick(sleep)
+            mousePress(sleep)
+            tryCompare(sleep,"progress",1,2300)
+            mouseRelease(sleep)
             compare(panel.powerBackend.calls[1], ["sleep", false])
             mouseClick(findChild(slot, "profile-power-saver"))
             compare(panel.powerBackend.activeProfile, "power-saver")
 
-            mouseClick(shutdown)
+            mousePress(shutdown)
+            wait(180)
             panel.togglePower()
+            compare(shutdown.progress,0)
+            mouseRelease(shutdown)
+            compare(panel.powerBackend.calls.length, 2)
             compare(panel.tab, "music")
             verify(!panel.powerActive)
             panel.togglePower()
             tryCompare(slot, "opacity", 1)
-            verify(!findChild(slot, "power-confirm").visible)
+            verify(!findChild(slot,"power-confirm"))
             panel.selectTab("home")
             verify(!panel.powerActive)
             compare(panel.tab, "home")

@@ -3,6 +3,46 @@ import QtQuick
 QtObject {
     id: timer
 
+    property var statsReader: null
+    property var plannerStore: null
+    readonly property var entries: {
+        try { return JSON.parse(plannerStore?.plannerJson || "{}") || {} }
+        catch (e) { return {} }
+    }
+    signal alarmDue(string day, string note)
+    function saveDay(key, note, alarm) {
+        if (!plannerStore || !key) return
+        const copy = Object.assign({}, entries)
+        if (note || alarm) copy[key] = { note:note, alarm:alarm }
+        else delete copy[key]
+        plannerStore.plannerJson = JSON.stringify(copy)
+        plannerStore.sync()
+    }
+    function setAlarm(day, time) {
+        if (!day || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time)) return false
+        const key = Qt.formatDate(day,"yyyy-MM-dd")
+        const date = new Date(day.getFullYear(),day.getMonth(),day.getDate(),Number(time.slice(0,2)),Number(time.slice(3)))
+        if (date.getTime() <= now() || Qt.formatTime(date,"HH:mm") !== time) return false
+        saveDay(key, entries[key]?.note || "", date.getTime())
+        return true
+    }
+    readonly property real nextAlarm: Object.values(entries).reduce((v,e) => e.alarm && (!v || e.alarm < v) ? e.alarm : v, 0)
+    function checkAlarms() {
+        const instant = now()
+        for (const key of Object.keys(entries)) {
+            const e = entries[key]
+            if (!e?.alarm || e.alarm > instant) continue
+            saveDay(key,e.note,0)
+            if (instant - e.alarm < 86400000) alarmDue(key,e.note)
+        }
+    }
+    property Timer alarmWatcher: Timer {
+        running: timer.nextAlarm > 0
+        interval: 1000
+        repeat: true
+        onTriggered: timer.checkAlarms()
+    }
+
     property var now: () => Date.now()
     readonly property real remainingMs: remaining
     readonly property bool running: endMs > 0

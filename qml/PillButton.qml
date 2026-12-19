@@ -4,6 +4,13 @@ import org.kde.kirigami as Kirigami
 
 QQC.Button {
     id: button
+    property bool toolbar: false
+    property color accentTone: palette.accent
+    scale: !toolbar || reducedMotion ? 1 : down ? 0.91 : hovered ? 1.10 : 1
+    Behavior on scale {
+        enabled: button.toolbar && !button.reducedMotion
+        NumberAnimation { duration: button.down ? 80 : 175; easing.type: Easing.OutCubic }
+    }
     property bool primary: false
     property bool quiet: false
     property bool reducedMotion: false
@@ -34,7 +41,9 @@ QQC.Button {
                 height: button.icon.height || 16
                 source: button.icon.name || button.icon.source
                 isMask: true
-                color: button.ink
+                color: button.toolbar && button.hovered ? button.accentTone : button.ink
+                rotation: button.toolbar && !button.reducedMotion && button.hovered ? -13 : 0
+                Behavior on rotation { enabled: button.toolbar && !button.reducedMotion; NumberAnimation { duration: 190; easing.type: Easing.OutBack } }
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -48,7 +57,10 @@ QQC.Button {
 
     background: Rectangle {
         radius: height / 2
-        color: button.primary ? (button.down ? Qt.darker(button.palette.accent, 1.18) : button.palette.accent)
+        border.width: button.toolbar ? 1 : 0
+        border.color: Qt.alpha(button.accentTone, button.checked || button.hovered ? .68 : button.quiet ? 0 : .22)
+        color: button.toolbar ? Qt.alpha(button.accentTone,button.down ? .37 : button.checked ? .25 : button.hovered ? .20 : button.quiet ? 0 : .095)
+             : button.primary ? (button.down ? Qt.darker(button.palette.accent, 1.18) : button.palette.accent)
              : button.down || button.checked ? button.palette.button
              : button.hovered || button.visualFocus ? button.palette.alternateBase
              : button.quiet || button.flat ? "transparent" : button.palette.base

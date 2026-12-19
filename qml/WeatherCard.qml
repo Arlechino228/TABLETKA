@@ -9,6 +9,7 @@ Column {
     property bool detailsEnabled: false
     // Clicking the card asks to open a full forecast.
     signal forecastRequested(string url)
+    property bool motion: false
     readonly property var info: W.describe(weather ? weather.code : -1)
     readonly property bool hasData: weather !== null && weather !== undefined && !isNaN(weather.temperature)
 
@@ -32,13 +33,15 @@ Column {
             spacing: 2
             Row {
                 spacing: 6
-                Kirigami.Icon {
+                WeatherGlyph {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 14
-                    height: 14
-                    source: card.info.icon
-                    color: palette.windowText
-                    isMask: true
+                    width: 15
+                    height: width
+                    code: card.weather?.code ?? -1
+                    temperature: card.weather?.temperature ?? NaN
+                    fahrenheit: card.weather?.fahrenheit ?? false
+                    wind: card.weather?.wind ?? NaN
+                    motion: card.motion
                 }
                 Text {
                     text: card.info.text + (Number.isFinite(card.weather?.precipitationChance)
@@ -51,7 +54,7 @@ Column {
             Text {
                 width: parent.width
                 elide: Text.ElideRight
-                text: card.hasData ? (card.weather.city ? card.weather.city + " · " : "") + "H " + card.weather.high + "° L " + card.weather.low + "°" : ""
+                text: card.hasData ? (card.weather.city ? card.weather.city + " · " : "") + "Max " + card.weather.high + "°  Min " + card.weather.low + "°" : ""
                 color: palette.placeholderText
                 font.pixelSize: 12
             }
@@ -60,11 +63,12 @@ Column {
 
     Row {
         visible: card.hasData && card.weather.hours.length > 0
-        spacing: 18
+        spacing: 0
         Repeater {
             model: card.hasData ? card.weather.hours : []
             delegate: Column {
                 required property var modelData
+                width: card.width / Math.max(1, card.weather.hours.length)
                 spacing: 4
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -75,7 +79,7 @@ Column {
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: modelData.temperature + "°"
+                    text: Number.isFinite(modelData.temperature) ? modelData.temperature + "°" : "—"
                     color: palette.windowText
                     font.pixelSize: 12
                     font.weight: Font.Medium

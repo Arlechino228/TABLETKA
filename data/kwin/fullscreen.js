@@ -1,4 +1,4 @@
-// Loaded into KWin by the island (src/fullscreenwatcher.cpp). Reports the active window's
+// Loaded into KWin by the island (src/platform/linux/fullscreenwatcher.cpp). Reports the active window's
 // screen and full-screen state, so the island knows when a game or film covers it, and keeps the
 // island above Plasma's panels.
 const SERVICE = "io.github.alnyz.DynamicIsland";
@@ -13,7 +13,7 @@ function outputOf(w) {
 
 let maximized = false;
 const signals = ["fullScreenChanged", "outputChanged", "frameGeometryChanged",
-                 "minimizedChanged", "desktopFileNameChanged"];
+                 "minimizedChanged", "desktopFileNameChanged", "noBorderChanged"];
 
 function rect(r) {
     return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
@@ -30,12 +30,22 @@ function workAreas() {
     return areas;
 }
 
+function coversOutput(window) {
+    if (!window || window.minimized || !window.normalWindow || !window.noBorder || !window.output)
+        return false;
+    const frame = window.frameGeometry;
+    const output = workspace.clientArea(KWin.FullScreenArea, window);
+    return output.width > 0 && output.height > 0 && Math.abs(frame.x - output.x) <= 2
+        && Math.abs(frame.y - output.y) <= 2 && Math.abs(frame.width - output.width) <= 2
+        && Math.abs(frame.height - output.height) <= 2;
+}
+
 let lastForeground = "";
 function reportForeground() {
     const w = watched;
     const full = !!(w && w.fullScreen && !w.minimized);
     const state = JSON.stringify({
-        ready: true, output: outputOf(w), fullscreen: full,
+        ready: true, output: outputOf(w), fullscreen: full, borderlessFullscreen: !full && coversOutput(w),
         app: w ? String(w.desktopFileName || w.resourceClass) : "",
         resourceClass: w ? String(w.resourceClass) : "",
         geometry: w && !w.minimized ? rect(w.frameGeometry) : null,
@@ -152,3 +162,36 @@ if (workspace.cursorPosChanged) {
     workspace.cursorPosChanged.connect(reportCursor);
     reportCursor();
 }
+
+// Report the desktop entries of open applications, including minimized windows.
+let lastRunning = "";
+function reportRunningApps(removed) {
+    const ids = [];
+    for (const w of workspace.windowList()) {
+        if (w === removed || w.specialWindow || w.skipTaskbar)
+            continue;
+        const windowClass = String(w.resourceClass || "");
+        const id = String(w.desktopFileName || windowClass);
+        const metadata = windowClass && windowClass !== id ? id + "\t" + windowClass : id;
+        if (id && id !== "dynamic-island" && !ids.includes(metadata))
+            ids.push(metadata);
+    }
+    const next = JSON.stringify(ids.sort());
+    if (next !== lastRunning) {
+        lastRunning = next;
+        callDBus(SERVICE, PATH, IFACE, "reportRunningApps", next);
+    }
+}
+
+function trackRunningApp(w) {
+    if (w.desktopFileNameChanged)
+        w.desktopFileNameChanged.connect(() => reportRunningApps());
+    if (w.skipTaskbarChanged)
+        w.skipTaskbarChanged.connect(() => reportRunningApps());
+    w.closed.connect(() => reportRunningApps(w));
+    reportRunningApps();
+}
+
+workspace.windowAdded.connect(trackRunningApp);
+workspace.windowList().forEach(trackRunningApp);
+reportRunningApps();

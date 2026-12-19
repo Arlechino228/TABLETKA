@@ -11,6 +11,7 @@ ColumnLayout {
     property var sound: null
     property var wifiBackend: null
     property var devices: []
+    property bool reducedMotion: false
     property string page: "overview"
     property bool mixerOpen: false
     readonly property real fullVolume: 65536
@@ -36,14 +37,14 @@ ColumnLayout {
     }
     readonly property var groupKeys: Object.keys(groups)
     readonly property bool interacting: area.hovered || !!wifiBackend?.busy || !!wifi.item?.interacting || !!power.busy
-                                       || battery.pending !== "" || master.pressed || masterMute.pressed || wifiToggle.pressed || bluetoothToggle.pressed
+                                       || master.pressed || masterMute.pressed || wifiToggle.pressed || bluetoothToggle.pressed
                                        || mixerList.moving || appDrag.active
     spacing: 10
 
     function reset() {
         page = "overview"
         mixerOpen = false
-        battery.pending = ""
+        wifi.item?.clearSelection()
     }
     function syncGroups() {
         for (let i = streamGroups.count - 1; i >= 0; --i) {
@@ -62,8 +63,7 @@ ColumnLayout {
     onGroupKeysChanged: Qt.callLater(panel.syncGroups)
     Component.onCompleted: {
         syncGroups()
-        if (wifiBackend)
-            wifiBackend.refresh(false)
+
     }
     ListModel { id: streamGroups }
     HoverHandler { id: area; blocking: false }
@@ -80,7 +80,18 @@ ColumnLayout {
         default property alias body: bodyLayout.data
         property string title
         padding: 10
-        background: Rectangle { radius: 16; color: palette.base }
+        property color tone: "#80baff"
+        background: Rectangle {
+            radius: 19
+            border.color: Qt.alpha(card.tone,0.25)
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Qt.tint(card.palette.base,Qt.alpha(card.tone,0.12)) }
+                GradientStop { position: 1; color: Qt.tint(card.palette.base,Qt.alpha(card.tone,0.018)) }
+            }
+        }
+        Component.onCompleted: if (!panel.reducedMotion) enter.start()
+        NumberAnimation { id: enter; target: card; property: "scale"; from: 0.955; to: 1; duration: 300; easing.type: Easing.OutBack }
         contentItem: ColumnLayout {
             spacing: 7
             QQC.Label {
@@ -111,11 +122,13 @@ ColumnLayout {
 
         Card {
             Layout.fillWidth: true
+            tone: "#64e8bc"
             Layout.preferredWidth: 380
             Layout.fillHeight: true
             PowerPanel {
                 id: battery
                 compact: true
+                reducedMotion: panel.reducedMotion
                 Layout.fillWidth: true
                 backend: panel.power
                 battery: panel.status
@@ -130,45 +143,62 @@ ColumnLayout {
             spacing: 10
 
             Card {
-                title: qsTr("Wi-Fi")
+                tone: "#65cfff"
                 Layout.fillWidth: true
                 RowLayout {
                     Layout.fillWidth: true
                     QQC.Label {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: !panel.status.wifi ? qsTr("Off") : panel.connectedWifi?.ssid || qsTr("On")
+                        font.bold: true
+                        text: panel.status.wifi ? qsTr("Wi-Fi") : qsTr("Wi-Fi · Off")
                     }
                     PillButton {
                         id: wifiToggle
+                        primary: panel.status.wifi
+                        icon.name: "network-wireless"
                         text: panel.status.wifi ? qsTr("Turn off") : qsTr("Turn on")
                         enabled: typeof panel.status.setWifi === "function" && !panel.wifiBackend?.busy
                         onClicked: panel.status.setWifi(!panel.status.wifi)
                     }
                     PillButton {
-                        objectName: "systemAvailableNetworks"
-                        text: qsTr("Networks")
-                        enabled: panel.wifiBackend !== null
-                        onClicked: panel.page = "wifi"
+                        visible: panel.status.wifi && !!panel.wifiBackend
+                        icon.name: "view-refresh"
+                        Accessible.name: qsTr("Refresh")
+                        enabled: !panel.wifiBackend?.busy
+                        onClicked: panel.wifiBackend.refresh(true)
+                    }
+                }
+                Loader {
+                    id: wifi
+                    Layout.fillWidth: true
+                    active: panel.status.wifi && !!panel.wifiBackend
+                    visible: active
+                    sourceComponent: WifiPanel {
+                        objectName: "inlineWifi"
+                        embedded: true
+                        backend: panel.wifiBackend
                     }
                 }
             }
 
             Card {
-                title: qsTr("Bluetooth")
+                tone: "#ad9aff"
                 Layout.fillWidth: true
                 RowLayout {
                     Layout.fillWidth: true
                     QQC.Label {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: !panel.status.bluetooth ? qsTr("Off")
+                        text: !panel.status.bluetooth ? qsTr("Bluetooth · Off")
                             : panel.devices.length
                               ? panel.devices.map(device => device.name + (device.battery >= 0 ? " " + device.battery + "%" : "")).join(" · ")
                               : qsTr("On · No connected devices")
                     }
                     PillButton {
                         id: bluetoothToggle
+                        primary: panel.status.bluetooth
+                        icon.name: "bluetooth"
                         text: panel.status.bluetooth ? qsTr("Turn off") : qsTr("Turn on")
                         enabled: typeof panel.status.setBluetooth === "function"
                         onClicked: panel.status.setBluetooth(!panel.status.bluetooth)
@@ -178,6 +208,7 @@ ColumnLayout {
 
             Card {
                 title: qsTr("Sound")
+                tone: "#f3a3cc"
                 Layout.fillWidth: true
                 QQC.Label {
                     Layout.fillWidth: true
@@ -190,6 +221,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     AudioSlider {
                         id: master
+                        palette.accent: "#efa4cf"
                         objectName: "systemMasterVolume"
                         Accessible.name: qsTr("Master volume")
                         Layout.fillWidth: true
@@ -311,14 +343,5 @@ ColumnLayout {
         }
     }
 
-    Loader {
-        id: wifi
-        Layout.fillWidth: true
-        active: panel.page === "wifi" && panel.wifiBackend !== null
-        sourceComponent: WifiPanel {
-            backend: panel.wifiBackend
-            backLabel: qsTr("System")
-            onBackRequested: panel.page = "overview"
-        }
-    }
+
 }

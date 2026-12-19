@@ -26,7 +26,7 @@ function appId(id) {
 }
 
 function browser(id) {
-    return /(^|[.\-_])(firefox|chrome|chromium|brave|microsoft-edge|msedge|vivaldi|opera)([.\-_]|$)/.test(appId(id))
+    return /(^|[.\-_])(firefox|chrome|chromium|brave|microsoft-edge|msedge|vivaldi|opera|opera_gx|zen|zen-browser|waterfox|librewolf|floorp|falkon|epiphany|qutebrowser|torbrowser|yandex|yandex_browser|chromiumbrowser|ungoogled-chromium|thorium|mullvadbrowser|midori|konqueror|browser)([.\-_]|$)/.test(appId(id))
 }
 
 function rules(json) {
@@ -54,7 +54,8 @@ function decide(p, f, output, area, width, height, previous, context) {
     const rule = sameOutput ? (ruleSet[appId(f.app)] || ruleSet[appId(f.resourceClass)] || {}) : {}
     const mode = rule.mode >= 0 ? rule.mode : p.mode
     const configured = rule.position >= 0 ? rule.position : (mode === 4 ? p.position : 0)
-    const preferred = mode === 2 ? configured % 3 : configured
+    const fixed = (context.shellPosition ?? -1) >= 0
+    const preferred = fixed ? context.shellPosition : mode === 2 ? configured % 3 : configured
     const result = { mode: mode, position: preferred, width: width, height: height, hidden: false, mini: !!rule.mini }
     if ((p.locked && context.locked) || (p.fullscreen && sameOutput && f.fullscreen)) {
         result.hidden = true
@@ -66,6 +67,10 @@ function decide(p, f, output, area, width, height, previous, context) {
     if (rule.disabled || context.manualHide) {
         result.hidden = true
         return result
+    }
+    if (context.characterPeek && p.browsers && sameOutput && f.ready &&
+            (f.desktopBrowser || browser(f.app) || browser(f.resourceClass))) {
+        return Object.assign(result, { mini: true, browserPeek: true, width: 48, height: 30 })
     }
     const geometry = sameOutput ? f.geometry : null
     const normalArea = mode === 4 ? area : (context.outputArea || area)
@@ -87,11 +92,11 @@ function decide(p, f, output, area, width, height, previous, context) {
 
     const isBrowser = p.browsers && (browser(f.app) || browser(f.resourceClass))
     const blocked = sameOutput && f.app && !geometry
-    const positions = [preferred, 0, 3, 6, 7, 1, 2, 4, 5].filter((v, i, a) => a.indexOf(v) === i)
-    if (!p.restore && previous >= 0 && previous !== preferred)
+    const positions = fixed ? [preferred] : [preferred, 0, 3, 6, 7, 1, 2, 4, 5].filter((v, i, a) => a.indexOf(v) === i)
+    if (!fixed && !p.restore && previous >= 0 && previous !== preferred)
         positions.unshift(previous)
-    const large = p.resize ? Math.min(Math.max(p.minWidth, width), p.maxWidth) : width
-    const small = p.resize ? Math.min(large, p.minWidth) : large
+    const large = p.resize && !fixed ? Math.min(Math.max(p.minWidth, width), p.maxWidth) : width
+    const small = p.resize && !fixed ? Math.min(large, p.minWidth) : large
     const h = Math.max(height, p.minHeight)
     const candidates = positions.map(v => [v, large, h, false])
     if (small < large) {
@@ -101,7 +106,7 @@ function decide(p, f, output, area, width, height, previous, context) {
         else
             candidates.push(...reduced)
     }
-    if (p.mini || rule.mini)
+    if (!fixed && (p.mini || rule.mini))
         candidates.push(...positions.map(v => [v, 88, Math.min(h, 30), true]))
 
     for (const [pos, w, candidateHeight, mini] of candidates) {

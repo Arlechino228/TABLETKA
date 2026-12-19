@@ -14,6 +14,7 @@ Column {
     property int year: new Date().getFullYear()
     property int month0: new Date().getMonth()
     readonly property var cells: L.monthGrid(year, month0)
+    property var entries: ({})
     property var eventDays: ({})
     // The day clicked to see its events ({y, m, d}), or null; a second click lets it go.
     property var selected: null
@@ -88,6 +89,17 @@ Column {
             font.weight: Font.DemiBold
         }
         Row {
+            PillButton {
+                height: 25
+                text: qsTr("Today")
+                onClicked: {
+                    const d = new Date()
+                    cal.year = d.getFullYear()
+                    cal.month0 = d.getMonth()
+                    cal.selected = null
+                    cal.pick({y:cal.year,m:cal.month0,d:d.getDate()})
+                }
+            }
             anchors.right: parent.right
             spacing: 2
             ControlButton { iconName: "go-previous"; iconSize: 12; onClicked: cal.shift(-1) }
@@ -103,7 +115,7 @@ Column {
         readonly property real cellW: cal.width / 7
 
         Repeater {
-            model: ["S", "M", "T", "W", "T", "F", "S"]
+            model: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
             delegate: Text {
                 required property string modelData
                 width: parent.cellW
@@ -129,6 +141,14 @@ Column {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: cal.pick(modelData)
                 }
+                Rectangle {
+                    readonly property var entry: cal.entries[Qt.formatDate(new Date(modelData.y, modelData.m, modelData.d),"yyyy-MM-dd")]
+                    visible: !!entry
+                    width: 5; height: 5; radius: 3
+                    anchors.right: parent.right; anchors.rightMargin: 4
+                    anchors.top: parent.top; anchors.topMargin: 3
+                    color: entry?.alarm ? "#ffc06c" : "#56dabc"
+                }
                 // The picked day's ring.
                 Rectangle {
                     readonly property bool picked: cal.selected !== null && cal.selected.y === modelData.y && cal.selected.m === modelData.m && cal.selected.d === modelData.d
@@ -138,7 +158,7 @@ Column {
                     width: 24
                     height: 24
                     radius: 12
-                    color: "transparent"
+                    color: Qt.alpha(cal.accent,0.18)
                     border.color: cal.accent
                     border.width: 1.5
                 }

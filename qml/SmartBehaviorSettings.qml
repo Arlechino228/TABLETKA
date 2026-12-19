@@ -127,7 +127,7 @@ ColumnLayout {
         model: [
             { key: "resize", label: "Enable automatic resizing" },
             { key: "mini", label: "Enable mini mode" },
-            { key: "browsers", label: "Enable browser detection" },
+            { key: "browsers", label: "Show only the character in browsers" },
             { key: "restore", label: "Restore original position automatically" },
             { key: "shrinkFirst", label: "Prefer shrinking instead of moving" }
         ]

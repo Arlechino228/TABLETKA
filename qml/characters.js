@@ -105,6 +105,42 @@ const profiles = {
         trim: "M6 14Q13 12 16 19Q19 12 26 14L22 20Q16 24 10 20Z M6 6L10 9L7 12Z M26 6L22 9L25 12Z",
         gaze: [16,12,10], idle: [1980,1.2,9], beat: [2.6,-17,0.09], outfit: [16,11,0.83]
     },
+    nova: {
+        name: "Nova", color: "#ffe285", ink: "#5c3351", detail: "#f89955",
+        body: "M16 0L21 7L31 9L24 15L26 24L16 20L6 24L8 15L1 9L11 7Z",
+        trim: "M2 9L11 8L8 12Z M30 9L21 8L24 12Z M13 17Q16 20 19 17Q16 22 13 17",
+        gaze: [16,13,8], idle: [1850,1.2,12], beat: [2,16,.16], outfit: [16,11,.8]
+    },
+    axolotl: {
+        name: "Axolotl", color: "#ffb9d8", ink: "#622957", detail: "#ff648f",
+        body: "M5 14Q5 5 16 5Q27 5 27 14Q27 22 16 22Q5 22 5 14",
+        trim: "M7 10Q0 9 2 3L8 8M6 15Q0 16 0 11L6 12M7 18Q2 23 1 18L6 16M25 10Q32 9 30 3L24 8M26 15Q32 16 32 11L26 12M25 18Q30 23 31 18L26 16M13 17Q16 19 19 17Q16 21 13 17",
+        gaze: [16,13,10], idle: [2150,1.45,6], beat: [1.2,-8,.16], outfit: [16,11,.86]
+    },
+    comet: {
+        name: "Comet", color: "#8ce7ff", ink: "#213461", detail: "#b493ff",
+        body: "M1 0L17 4C32 2 35 23 20 23Q10 23 7 15L0 8L8 9Z",
+        trim: "M1 0L13 6L10 8ZM2 10L9 11L10 16ZM15 6Q22 2 26 9Q21 6 15 6",
+        gaze: [20,14,8], idle: [1380,1.6,-8], beat: [2,11,.12], outfit: [20,11,.8]
+    },
+    sprout: {
+        name: "Sprout", color: "#bdef9b", ink: "#224d3b", detail: "#3bc589",
+        body: "M6 16C6 6 26 6 26 16C26 26 6 26 6 16",
+        trim: "M15 10V7Q5 8 6 1Q15 0 16 6Q18 0 27 1Q26 8 17 7V10Z",
+        gaze: [16,16,8], idle: [2400,.9,10], beat: [1,-16,.18], outfit: [16,13,.76]
+    },
+    penguin: {
+        name: "Penguin", color: "#7484bd", ink: "#283050", detail: "#e6f6ff",
+        body: "M6 12Q6 1 16 1Q26 1 26 12L31 20L25 18Q25 24 16 24Q7 24 7 18L1 20Z",
+        trim: "M8 13Q8 5 16 9Q24 5 24 13V17Q24 22 16 22Q8 22 8 17Z",
+        gaze: [16,13,8], idle: [1680,.8,9], beat: [2,15,.08], outfit: [16,10,.86]
+    },
+    jelly: {
+        name: "Jelly", color: "#baaaff", ink: "#37214f", detail: "#80e7ff",
+        body: "M3 15C3 -3 29 -3 29 15Q16 19 3 15",
+        trim: "M6 15Q4 20 8 23L10 22Q7 19 9 16M13 16Q16 20 13 23H17Q20 19 17 16M22 16Q19 20 24 23L26 21Q23 19 25 15M10 7Q12 3 17 5Z",
+        gaze: [16,11,9], idle: [3100,2,4], beat: [2.6,7,.17], outfit: [16,9,.85]
+    },
     rocket: {
         name: "Rocket", color: "#dbe6f5", ink: "#91e5ff", detail: "#e77e83",
         body: "M16 0Q24 7 22 16L27 22L20 20H12L5 22L10 16Q8 7 16 0Z",

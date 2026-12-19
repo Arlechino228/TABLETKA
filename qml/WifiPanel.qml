@@ -5,6 +5,8 @@ import QtQuick.Controls as QQC
 ColumnLayout {
     id: view
     required property var backend
+    property bool embedded: false
+    function clearSelection() { password.clear(); selected = null }
     property string backLabel: qsTr("Home")
     property var selected: null
     signal backRequested()
@@ -14,6 +16,7 @@ ColumnLayout {
     HoverHandler { id: area; blocking: false }
 
     RowLayout {
+        visible: !view.embedded
         Layout.fillWidth: true
         PillButton {
             width: 30; height: 30; padding: 0
@@ -36,7 +39,7 @@ ColumnLayout {
     ListView {
         id: list
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(count * 39, 220)
+        Layout.preferredHeight: Math.min(count * 39, view.embedded ? 117 : 220)
         model: view.backend.networks
         spacing: 4
         clip: true
@@ -46,7 +49,7 @@ ColumnLayout {
             width: list.width - 12
             height: 35
             radius: 8
-            color: palette.base
+            color: Qt.alpha(modelData.active ? palette.accent : palette.windowText,modelData.active ? 0.15 : 0.045)
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 10
@@ -56,8 +59,25 @@ ColumnLayout {
                     elide: Text.ElideRight
                     text: modelData.ssid + (modelData.active ? qsTr(" · Connected") : "")
                 }
-                QQC.Label { text: modelData.signal + "%" }
-                QQC.Label { text: modelData.security === "--" || !modelData.security ? qsTr("Open") : modelData.security }
+                Row {
+                    objectName: "signalBars"
+                    readonly property int bars: Math.ceil(Math.max(0, Math.min(100, modelData.signal || 0)) / 25)
+                    Accessible.name: qsTr("Signal %1 of 4").arg(bars)
+                    spacing: 2
+                    Layout.preferredHeight: 16
+                    Repeater {
+                        model: 4
+                        Rectangle {
+                            required property int index
+                            anchors.bottom: parent.bottom
+                            width: 3
+                            height: 5 + index * 3
+                            radius: 1.5
+                            color: index < parent.bars ? palette.accent : Qt.alpha(palette.windowText,0.2)
+                        }
+                    }
+                }
+                QQC.Label { visible: !view.embedded; text: modelData.security === "--" || !modelData.security ? qsTr("Open") : modelData.security }
                 PillButton {
                     text: modelData.active ? qsTr("Disconnect") : qsTr("Connect")
                     enabled: !view.backend.busy
@@ -79,12 +99,12 @@ ColumnLayout {
     RowLayout {
         visible: view.selected !== null
         Layout.fillWidth: true
-        QQC.Label { text: view.selected?.ssid || "" }
+        QQC.Label { visible: !view.embedded; text: view.selected?.ssid || "" }
         QQC.TextField {
             id: password
             Layout.fillWidth: true
             echoMode: TextInput.Password
-            placeholderText: qsTr("Password, or leave empty for a saved connection")
+            placeholderText: view.embedded ? view.selected?.ssid || "" : qsTr("Password, or leave empty for a saved connection")
             enabled: !view.backend.busy
             onAccepted: if (enabled && view.selected) view.connectSelected()
         }

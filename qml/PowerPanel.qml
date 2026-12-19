@@ -8,8 +8,8 @@ ColumnLayout {
     required property var battery
     property bool compact: false
     readonly property bool charging: battery.batteryState === "Charging"
-    property string pending: ""
-    spacing: 12
+    property bool reducedMotion: false
+    spacing: 10
 
     readonly property var actions: [
         { key: "shutdown", label: qsTr("Shutdown"), icon: "system-shutdown", confirm: true },
@@ -63,85 +63,78 @@ ColumnLayout {
             spacing: 8
 
             RowLayout {
-                spacing: 14
-
+                Layout.fillWidth: true
+                spacing: 16
                 Item {
-                    implicitWidth: 134
-                    implicitHeight: 46
-                    Rectangle {
-                        width: parent.width - 6
-                        height: parent.height
-                        radius: 11
-                        color: palette.base
-                        border.color: palette.placeholderText
-                        border.width: 1
-
+                    id: gauge
+                    implicitWidth: 108
+                    implicitHeight: 108
+                    readonly property color tone: view.charging ? "#68efbb" : view.battery.battery < 20 ? "#ff9286" : "#80caff"
+                    readonly property real fraction: Math.min(1, Math.max(0,view.battery.battery / 100))
+                    Repeater {
+                        model: 48
                         Item {
+                            required property int index
                             anchors.fill: parent
-                            anchors.margins: 5
+                            rotation: index * 7.5
                             Rectangle {
-                                property real level: 0
-                                height: parent.height
-                                width: parent.width * level / 100
-                                radius: Math.min(width / 2, 6)
-                                color: view.charging ? "#80d9a0" : palette.windowText
-                                Component.onCompleted: Qt.callLater(() => {
-                                    level = Qt.binding(() => Math.max(0, Math.min(100, view.battery.battery)))
-                                })
-                                Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 2
+                                width: 4
+                                height: 10
+                                radius: 2
+                                color: parent.index < Math.round(gauge.fraction * 48) ? gauge.tone : Qt.alpha(palette.windowText,0.13)
                             }
                         }
                     }
-                    Rectangle {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 4
-                        height: 15
-                        radius: 2
-                        color: palette.placeholderText
+                    Item {
+                        anchors.fill: parent
+                        visible: view.charging && !view.reducedMotion
+                        RotationAnimator on rotation {
+                            running: view.visible && view.charging && !view.reducedMotion
+                            from: 0; to: 360; duration: 3800; loops: Animation.Infinite
+                        }
+                        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: 9; height: 9; radius: 5; color: "white" }
                     }
-                    Image {
+                    Column {
                         anchors.centerIn: parent
-                        width: 22
-                        height: 22
-                        source: "charging.svg"
-                        visible: view.charging
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            font.pixelSize: 24; font.weight: Font.DemiBold
+                            text: view.battery.battery < 0 ? "—" : view.battery.battery + "%"
+                            color: palette.windowText
+                        }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: view.battery.batteryState || "—"
+                            font.pixelSize: 10
+                            color: palette.windowText
+                        }
                     }
                 }
                 ColumnLayout {
-                    spacing: 1
-                    Text {
-                        text: view.battery.battery < 0 ? "—" : view.battery.battery + "%"
-                        color: view.charging ? "#80d9a0" : palette.windowText
-                        font.pixelSize: 27
-                    }
-                    Text {
-                        text: view.battery.batteryState || qsTr("Battery unavailable")
-                        color: palette.placeholderText
-                        font.pixelSize: 12
-                    }
-                }
-            }
-
-            GridLayout {
-                columns: 2
-                columnSpacing: 18
-                rowSpacing: 5
-                Repeater {
-                    model: [
-                        view.battery.batteryState === "Charging" ? qsTr("Charging power")
-                          : view.battery.batteryState === "Discharging" ? qsTr("Discharging power") : qsTr("Battery power"),
-                        view.battery.batteryWatts >= 0 ? qsTr("%1 W").arg(view.battery.batteryWatts.toFixed(1)) : "—",
-                        qsTr("Remaining time"), view.minutesText(view.battery.batteryState === "Discharging" ? view.battery.batteryMinutes : -1),
-                        qsTr("Time until charged"), view.minutesText(view.battery.batteryState === "Charging" ? view.battery.batteryMinutes : -1),
-                        qsTr("Battery health"), view.battery.batteryHealth < 0 ? "—" : view.battery.batteryHealth + "%"
-                    ]
-                    Text {
-                        required property string modelData
-                        required property int index
-                        text: modelData
-                        font.pixelSize: 12
-                        color: index % 2 ? palette.windowText : palette.placeholderText
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Repeater {
+                        model: [
+                            [view.charging ? qsTr("Charging power") : qsTr("Power draw"),view.battery.batteryWatts >= 0 ? view.battery.batteryWatts.toFixed(1)+" W" : "—"],
+                            [view.charging ? qsTr("Until full") : qsTr("Time left"),view.minutesText(view.battery.batteryMinutes)],
+                            [qsTr("Battery health"),view.battery.batteryHealth < 0 ? "—" : view.battery.batteryHealth+"%"]
+                        ]
+                        Rectangle {
+                            id: stat
+                            required property var modelData
+                            Layout.fillWidth: true
+                            implicitHeight: 30
+                            radius: 9
+                            color: Qt.alpha(palette.windowText,0.06)
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 9; anchors.rightMargin: 9
+                                Text { text: stat.modelData[0]; color: palette.windowText; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Text { text: stat.modelData[1]; color: palette.windowText; font.pixelSize: 13; font.bold: true }
+                            }
+                        }
                     }
                 }
             }
@@ -151,53 +144,28 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
             columns: 2
+            Text {
+                Layout.columnSpan: 2
+                text: qsTr("Hold 1.5 s to activate · Release to cancel")
+                color: palette.placeholderText
+                font.pixelSize: 11
+            }
             columnSpacing: 6
             rowSpacing: 6
 
             Repeater {
                 model: view.actions
-                PowerButton {
+                HoldAction {
+                    reducedMotion: view.reducedMotion
+                    tint: modelData.key === "shutdown" ? "#ff8799" : modelData.key === "restart" ? "#ffbd86" : "#93bfff"
                     required property var modelData
                     Layout.fillWidth: true
                     objectName: "power-" + modelData.key
                     enabled: view.backend.actions.includes(modelData.key) && !view.backend.busy
                     text: modelData.label
                     icon.name: modelData.icon
-                    onClicked: {
-                        if (modelData.confirm)
-                            view.pending = modelData.key
-                        else {
-                            view.pending = ""
-                            view.backend.perform(modelData.key, false)
-                        }
-                    }
+                    onCompletedHold: view.backend.perform(modelData.key, !!modelData.confirm)
                 }
-            }
-        }
-    }
-
-    RowLayout {
-        visible: view.pending !== ""
-        Layout.fillWidth: true
-        Text {
-            Layout.fillWidth: true
-            color: palette.windowText
-            font.pixelSize: 12
-            text: view.pending ? qsTr("Confirm %1? Save any open work first.").arg(view.actions.find(a => a.key === view.pending).label) : ""
-        }
-        PowerButton {
-            objectName: "power-cancel"
-            text: qsTr("Cancel")
-            onClicked: view.pending = ""
-        }
-        PowerButton {
-            objectName: "power-confirm"
-            text: qsTr("Confirm")
-            enabled: !view.backend.busy && view.backend.actions.includes(view.pending)
-            onClicked: {
-                const action = view.pending
-                view.pending = ""
-                view.backend.perform(action, true)
             }
         }
     }
@@ -212,11 +180,11 @@ ColumnLayout {
                 objectName: "profile-" + modelData.key
                 Layout.fillWidth: true
                 enabled: !view.backend.busy && view.backend.profiles.includes(modelData.key)
+                primary: checked
                 checked: view.backend.activeProfile === modelData.key
                 text: modelData.label
                 icon.name: modelData.icon
                 onClicked: {
-                    view.pending = ""
                     view.backend.setProfile(modelData.key)
                 }
             }

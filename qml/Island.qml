@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import QtQuick.Shapes
 import QtQuick.Layouts
+import "settings" as SettingsUI
 import org.kde.kirigami as Kirigami
 import "logic.js" as L
 import "weather.js" as W
@@ -12,8 +13,12 @@ Item {
     property var player: null
     // The position to show, counted on between the player's own updates.
     readonly property real livePosition: clock.value
+    property bool animationsAllowed: true
+    property bool effectsAllowed: true
+    property bool updatesAllowed: true
+    onUpdatesAllowedChanged: if (updatesAllowed) refreshGlance()
     readonly property LivePosition songClock: clock
-    LivePosition { id: clock; player: island.player; active: island.mode === "peek" || island.mode === "open" || island.wantsLyrics }
+    LivePosition { id: clock; player: island.player; active: island.updatesAllowed && (island.mode === "peek" || island.mode === "open" || island.wantsLyrics) }
     // Players to pick from in the Music tab (PlayerSource.choices), and the pick.
     property var playerChoices: []
     signal playerPicked(var p)
@@ -28,7 +33,17 @@ Item {
     property real fillOpacity: 1
     property bool blurBehind: false
     readonly property bool translucent: fillOpacity < 0.999
-    readonly property var theme: L.themeColors(lightTheme, customColor.a > 0 ? customColor : "")
+    property var visualTheme: null
+    readonly property string skyScene: (open ? visualTheme?.store?.expandedScene : visualTheme?.store?.compactScene) || "default"
+    property string settingsPerformanceState: ""
+    readonly property var material: visualTheme && (visualTheme.key !== "solid" || visualTheme.overrides.solid)
+        ? visualTheme.material : null
+    readonly property var theme: {
+        const colors = L.themeColors(lightTheme, material?.background ?? (customColor.a > 0 ? customColor : ""))
+        return material ? Object.assign({}, colors, {
+            windowText: material.ink, text: material.ink, brightText: material.ink
+        }) : colors
+    }
     // Dark text on a custom colour counts as the light look (it gets the faint edge too).
     readonly property bool lightLook: customColor.a > 0 ? theme.light === true : lightTheme
     palette.window: theme.window
@@ -88,7 +103,11 @@ Item {
     readonly property bool compactSummary: musicSummary
         || mode === "idle" && idleMode === "glances" && (glance.kind === "clock" || glance.kind === "none")
     readonly property bool minimalFace: compactLayout === "minimal"
+    readonly property bool fitClock: compactSummary && !musicSummary && leftSummary.visible && hasCharacter
+    readonly property real clockEdge: leftSummary.anchors.leftMargin + leftSummary.implicitWidth
+    readonly property real fittedWidth: Math.max(idleWidth, clockEdge + characterWidth + compactRightWidth + 2 * Math.max(5, itemSpacing))
     readonly property real faceCenter: miniCollapsed ? width / 2 : musicSummary ? width - compactRightWidth - 10 - (characterWidth - 8) / 2
+        : fitClock ? (clockEdge + width - compactRightWidth) / 2
         : compactSummary ? width / 2 : width - 8 - characterWidth / 2 + 4
     readonly property real compactRightWidth: 12
         + (historyChip.visible ? historyChip.width + (weatherSummary.visible || showIndicators ? 6 : 0) : 0)
@@ -156,6 +175,8 @@ Item {
     property var settingsSmart: null
     property var settingsUpdater: null
     property string shortcutStatus: ""
+    property bool browserSession: false
+    readonly property bool browserFace: browserSession && miniCollapsed
     property bool smartMini: false
     property real smartMinimumHeight: 0
     property real smartMinimumWidth: 0
@@ -178,7 +199,8 @@ Item {
     readonly property bool hovered: hover.hovered
     // Not named `state`: Item already has a `state` property.
     readonly property bool timerActive: timer !== null && (timer.running || timer.paused)
-    readonly property var activities: L.activities(island.playing, timerActive, jobs.count > 0)
+    property bool showCompactMedia: true
+    readonly property var activities: L.activities(showCompactMedia && island.playing, timerActive, jobs.count > 0)
     property int current: 0
     readonly property string activity: activities.length > 0 ? activities[current % activities.length] : ""
     property int cycleInterval: 6000
@@ -223,6 +245,7 @@ Item {
     }
     readonly property bool compactWeather: mode === "idle" || mode === "compact"
     property bool keepWhileInteracting: true
+    property bool autoCollapse: true
     property int collapseDelay: -1
     readonly property bool interactionHeld: searchOpen || settingsOpen || !!panelLoader.item?.systemInteracting
                                             || !!panelLoader.item?.hardwareInteracting
@@ -230,7 +253,7 @@ Item {
                                             || keepWhileInteracting && !!panelLoader.item?.typing
     readonly property bool hardwareOperationPending: !!(panelLoader.item && panelLoader.item.hardwareActive && island.hardwareBackend?.busy)
     readonly property string characterStyle: character?.style || "eyes"
-    readonly property bool characterAnimationAllowed: characterShown && !character?.reducedMotion
+    readonly property bool characterAnimationAllowed: animationsAllowed && characterShown && !character?.reducedMotion
                                                       && (open || character?.compactMotion !== false)
     readonly property bool characterMotion: characterAnimationAllowed && !userIdle
     property var character: null
@@ -394,7 +417,15 @@ Item {
         openedByKeyboard = true
         open = true
     }
+    function greet(expression) {
+        if (characterMotion && (character?.intensity ?? 100) > 0)
+            (characterStyle === "eyes" ? eyes : alternateFace).react(expression)
+    }
+    onPlayingChanged: if (playing && character?.music) greet("happy")
+    onTimerActiveChanged: if (timerActive) greet("surprised")
+    onWeatherKindChanged: if (weatherKind && character?.weather) greet("surprised")
     onHoveredChanged: {
+        if (hovered) greet("happy")
         if (!hovered)
             hoverBlocked = false
         else if (open)
@@ -445,11 +476,11 @@ Item {
     readonly property bool cyclePaused: swipePause.running
     property int wheelAccum: 0
     property bool swipeUsed: false
-    readonly property string mode: L.islandState(activities.length > 0, hovered && !openOnHover, open, alert !== null, menuOpen, tourActive)
+    readonly property string mode: L.islandState(activities.length > 0, hovered && !browserSession && !openOnHover, open, alert !== null, menuOpen, tourActive)
     readonly property bool playing: player !== null && player.playbackStatus === L.Status.Playing
 
     readonly property var sizes: ({
-        idle: { w: Math.max((idleMode !== "glances" ? idleWidth
+        idle: { w: fitClock ? fittedWidth : Math.max((idleMode !== "glances" ? idleWidth
                     : glance.kind === "event" ? Math.max(idleWidth, glance.link ? 290 : 230)
                     : glance.kind === "deviceLow" ? Math.max(idleWidth, 230) : idleWidth)
                     + indicatorWidth + historyChipWidth + characterWidth,
@@ -474,6 +505,7 @@ Item {
     readonly property bool tucked: (coveredByFullScreen || hiddenByUser) && (mode === "idle" || mode === "compact" || mode === "peek")
     readonly property var size: {
         if (mode === "alert") {
+            if (!alert) return sizes.idle
             const base = L.alertSize(alert.kind, barHeight, cornerRadius, alert)
             return { w: base.w + (characterShown ? characterWidth : 0), h: base.h, r: base.r }
         }
@@ -485,13 +517,14 @@ Item {
     readonly property rect inputRect: Qt.rect(x, y, width, height)
 
     readonly property bool miniCollapsed: smartMini && (mode === "idle" || mode === "compact" || mode === "peek")
-    width: Math.min(miniCollapsed ? 88 : Math.max(size.w, smartMinimumWidth), maxCompactWidth)
+    width: Math.min(browserFace ? Math.max(30, characterWidth) : miniCollapsed ? 88 : Math.max(size.w, smartMinimumWidth), maxCompactWidth)
     height: tucked ? 0 : miniCollapsed ? Math.min(30, size.h) : Math.max(size.h, smartMinimumHeight)
     // Tucked behind a full-screen app the pill is a zero-height sliver; its contents mustn't spill out.
     clip: tucked || miniCollapsed
 
     // Keep both axes in step so hit targets are settled when the morph finishes.
     Behavior on width {
+        enabled: island.updatesAllowed
         NumberAnimation {
             duration: island.morphDuration
             easing.type: island.tucked ? Easing.InCubic : Easing.BezierSpline
@@ -499,6 +532,7 @@ Item {
         }
     }
     Behavior on height {
+        enabled: island.updatesAllowed
         NumberAnimation {
             duration: island.morphDuration
             easing.type: island.tucked ? Easing.InCubic : Easing.BezierSpline
@@ -508,7 +542,7 @@ Item {
 
     // The position timer only runs while playing, so fetch once on open.
     onModeChanged: {
-        if ((mode === "open" || mode === "peek") && player && player.updatePosition)
+        if (updatesAllowed && (mode === "open" || mode === "peek") && player && player.updatePosition)
             player.updatePosition()
         // Whether the cover was on the pill just before the panel opened, for its flight in.
         if (mode !== "open" && mode !== "alert") {
@@ -529,7 +563,7 @@ Item {
         objectName: "characterEyes"
         z: 1
         settings: island.character ?? ({ eyeSize: 11, spacing: 6, speed: 100, color: "#ffffff" })
-        visible: island.characterShown && island.characterStyle === "eyes"
+        visible: island.characterShown && !managedFace.ready && characterGif.status !== AnimatedImage.Ready && island.characterStyle === "eyes"
         sizeScale: island.characterScale
         motionEnabled: island.characterAnimationAllowed
         intensity: (island.character?.intensity ?? 100) / 100
@@ -544,6 +578,34 @@ Item {
         weatherCode: island.weather?.ok === false ? -1 : (island.weather?.code ?? -1)
         level: island.characterWantsLevel && island.sound ? island.sound.outputLevel : -1
         gaze: island.characterGaze
+    }
+
+    IslandGif {
+        id: managedFace
+        z: 2
+        width: Math.max(0, island.characterWidth - 8)
+        height: Math.max(0, island.compactHeight - 4)
+        x: island.faceCenter - width / 2
+        y: (island.height - height) / 2
+        config: island.visualTheme?.character ?? null
+        library: island.visualTheme?.library ?? null
+        display: island.characterShown && island.updatesAllowed
+        moving: island.characterMotion && island.visualTheme?.motionAllowed === true
+        visible: display && ready
+    }
+
+    AnimatedImage {
+        id: characterGif
+        z: 2
+        width: island.characterWidth - 8
+        height: Math.max(0, island.compactHeight - 4)
+        x: island.faceCenter - width / 2
+        y: (island.height - height) / 2
+        fillMode: Image.PreserveAspectFit
+        source: !managedFace.ready && island.characterShown && island.updatesAllowed ? (island.character?.gif ?? "") : ""
+        visible: status === AnimatedImage.Ready
+        cache: false
+        playing: visible && island.characterMotion
     }
 
     readonly property point characterGaze: {
@@ -562,11 +624,39 @@ Item {
                             Math.max(-3, Math.min(3, (point.y - island.y - island.height / 2) / 110)) * strength)
     }
 
+    Text {
+        anchors.centerIn: parent
+        visible: island.browserFace && !island.hasCharacter
+        text: "••"
+        font.bold: true
+        color: "#ffffff"
+        style: Text.Outline
+        styleColor: "#354057"
+    }
+
+    // Sub-pixel ambient motion shares a clock. Gestures and audio keep native timing.
+    Timer {
+        id: ambient
+        interval: 33
+        repeat: true
+        running: island.visible && island.updatesAllowed && !island.userIdle
+            && (airFx.moving || (alternateFace.visible && alternateFace.moving && alternateFace.intensity > 0))
+        property double elapsed: 0
+        property double lastTick: 0
+        onRunningChanged: lastTick = Date.now()
+        onTriggered: {
+            const now = Date.now()
+            elapsed += Math.max(0, Math.min(100, now - lastTick))
+            lastTick = now
+        }
+    }
+
     IslandCharacter {
         id: alternateFace
+        ambientMs: ambient.elapsed
         objectName: "islandCharacter"
         z: 1
-        visible: island.characterShown && island.characterStyle !== "eyes"
+        visible: island.characterShown && !managedFace.ready && characterGif.status !== AnimatedImage.Ready && island.characterStyle !== "eyes"
         style: island.characterStyle
         gaze: island.characterGaze
         asleep: island.userIdle && !!island.character?.sleep
@@ -593,10 +683,92 @@ Item {
         z: 2
         anchors.centerIn: parent
         scale: island.characterScale
-        kind: island.weatherKind
+        kind: island.effectsAllowed && !island.browserFace ? island.weatherKind : ""
         visible: eyes.visible && island.compactWeather && kind !== ""
                  && island.character?.weather !== false
         moving: island.characterMotion
+    }
+
+    Rectangle {
+        id: auraBand
+        z: 0.3
+        visible: island.compactSummary && island.effectsVisible && island.effectsAllowed
+                 && !island.browserFace && island.width > 80
+        anchors.fill: parent
+        anchors.margins: 2
+        radius: height / 2
+        property color tone: island.charging ? "#50efc6" : island.playing ? "#ec8cc6" : "#81baff"
+        Behavior on tone { enabled: island.characterMotion; ColorAnimation { duration: 400 } }
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: "#228e83ff" }
+            GradientStop { position: 0.5; color: Qt.alpha(auraBand.tone,0.22) }
+            GradientStop { position: 1; color: "#124cbfff" }
+        }
+        Rectangle {
+            visible: island.characterShown
+            anchors.verticalCenter: parent.verticalCenter
+            x: island.faceCenter - width / 2 - 2
+            width: Math.min(parent.height * 1.24, island.characterWidth)
+            height: parent.height - 2
+            radius: height / 2
+            color: Qt.alpha(auraBand.tone,0.15)
+            scale: island.hovered ? 1.09 : 1
+            Behavior on scale { enabled: island.characterMotion; NumberAnimation { duration: 240; easing.type: Easing.OutBack } }
+        }
+    }
+
+    Item {
+        id: airFx
+        objectName: "compactAtmosphere"
+        anchors.fill: parent
+        clip: true
+        z: 0.5
+        readonly property int code: island.weather?.code ?? -1
+        readonly property bool fog: code === 45 || code === 48
+        readonly property bool wind: (island.weather?.wind ?? 0) >= 20
+        readonly property bool sun: code >= 0 && code <= 2 && !!island.weather?.daylight
+        readonly property bool frost: (island.weather?.temperature ?? 99) <= (island.weather?.fahrenheit ? 41 : 5)
+        visible: island.compactWeather && !island.browserFace && !island.tucked && !island.hiddenByUser
+            && island.effectsAllowed && !!island.weatherEffects?.effects && island.weather?.ok !== false
+            && (fog || wind || sun) && island.width > 80
+        readonly property bool moving: visible && island.animationsAllowed && !island.userIdle
+            && !island.character?.reducedMotion && island.character?.compactMotion !== false
+        readonly property real phase: moving ? (ambient.elapsed / (wind ? 3200 : 9000)) % 1 : 0
+        Repeater {
+            model: airFx.visible && (airFx.wind || airFx.fog) ? 5 : 0
+            Rectangle {
+                required property int index
+                readonly property real u: (airFx.phase + index * 0.37) % 1
+                width: airFx.fog ? parent.width * 0.24 : 17 + index * 4
+                height: airFx.fog ? 3 : 1.4
+                radius: height / 2
+                color: "#c4e9ff"
+                opacity: Math.sin(u * Math.PI) * (airFx.fog ? 0.10 : 0.36)
+                x: u * (parent.width + width) - width
+                y: (index + 1) * parent.height / 6 - height / 2 + Math.sin(u * 6.28)
+            }
+        }
+        Item {
+            visible: airFx.sun
+            x: island.faceCenter - island.characterWidth / 2 - 9
+            y: 9
+            rotation: airFx.phase * 360
+            Rectangle {
+                anchors.centerIn: parent
+                width: 6; height: 6; radius: 3; color: "#ffd574"
+            }
+            Repeater {
+                model: airFx.sun && airFx.visible ? 8 : 0
+                Rectangle {
+                    required property int index
+                    id: solarRay; width: 1.4; height: 2.8; radius: 0.7
+                    color: airFx.frost && index % 2 ? "#adf0ff" : "#ffe19b"
+                    x: -width / 2; y: -7
+                    transform: Rotation { origin.x: 0.7; origin.y: 7; angle: solarRay.index * 45 }
+                }
+            }
+        }
     }
 
     PillWeather {
@@ -605,11 +777,11 @@ Item {
         anchors.fill: parent
         z: 1
         edgeRadius: Math.min(island.width / 2, notch.r)
-        kind: island.weatherKind
+        kind: island.effectsAllowed && !island.browserFace ? island.weatherKind : ""
         running: kind !== "" && island.compactWeather && island.visible
                  && !island.tucked && !island.hiddenByUser && !island.userIdle
                  && !island.character?.reducedMotion && island.character?.compactMotion !== false
-        musicActive: island.compactSpectrum
+        musicActive: !island.browserFace && island.compactSpectrum
         bands: island.audioBands
         tuning: island.edgeEffects
         musicTint: island.coverTinted ? island.coverTint : island.palette.brightText
@@ -619,19 +791,19 @@ Item {
     Timer {
         interval: 15000
         repeat: true
-        running: (island.mode === "idle" || island.musicSummary) && island.idleMode === "glances"
+        running: island.updatesAllowed && (island.mode === "idle" || island.musicSummary) && island.idleMode === "glances"
         onTriggered: island.refreshGlance()
     }
     Connections {
         target: island.calendar && island.calendar.changed ? island.calendar : null
         ignoreUnknownSignals: true
-        function onChanged() { island.refreshGlance() }
+        function onChanged() { if (island.updatesAllowed) island.refreshGlance() }
     }
 
     Timer {
         interval: island.cycleInterval
         repeat: true
-        running: island.activities.length > 1 && island.mode === "compact" && !island.cyclePaused
+        running: island.updatesAllowed && island.activities.length > 1 && island.mode === "compact" && !island.cyclePaused
         onTriggered: island.step(1)
     }
 
@@ -680,7 +852,7 @@ Item {
         interval: island.collapseDelay >= 0 ? island.collapseDelay
                   : panelLoader.item && panelLoader.item.hardwareActive ? 350 : island.openedByHover ? 200 : 600
         // Editors and pending hardware actions keep the island open after pointer exit.
-        running: island.open && !island.hovered && !island.interactionHeld && !island.hardwareOperationPending
+        running: island.autoCollapse && island.open && !island.hovered && !island.interactionHeld && !island.hardwareOperationPending
                  && (!island.openedByKeyboard || island.touched)
         onTriggered: island.open = false
     }
@@ -689,7 +861,7 @@ Item {
         interval: 1000
         repeat: true
         // The music peek has a seek bar too.
-        running: (island.mode === "open" || island.musicShown && island.mode === "peek") && island.playing
+        running: island.updatesAllowed && (island.mode === "open" || island.musicShown && island.mode === "peek") && island.playing
         onTriggered: island.player.updatePosition()
     }
 
@@ -698,10 +870,11 @@ Item {
     Shape {
         id: notch
         objectName: "islandShape"
+        visible: !island.browserFace && ((!island.material && island.skyScene === "default") || island.settingsOpen)
         // 0 is notch, 1 is pill.
         property real p: island.pill ? 1 : 0
         Behavior on p { NumberAnimation { duration: 450; easing.type: Easing.InOutCubic } }
-        property real notchR: island.size.r
+        property real notchR: island.material?.radius >= 0 ? island.material.radius : island.size.r
         property real pillR: Math.min(island.size.h / 2, Math.max(island.size.r, island.barHeight / 2))
         Behavior on notchR { NumberAnimation { duration: 350 } }
         Behavior on pillR { NumberAnimation { duration: 350 } }
@@ -734,6 +907,27 @@ Item {
         }
     }
 
+    Loader {
+        anchors.fill: parent
+        active: !island.browserFace && (island.material !== null || island.skyScene !== "default") && !island.settingsOpen && island.visible
+        sourceComponent: IslandSurface {
+            material: island.material
+            scene: island.skyScene
+            darkInk: island.palette.windowText.hslLightness < 0.5
+            background: island.visualTheme.key === "animated" ? island.visualTheme.background : null
+            library: island.visualTheme.library
+            moving: island.updatesAllowed && island.visualTheme.motionAllowed && !island.userIdle
+                    && !island.tucked && !island.hiddenByUser
+            ambientMs: ambient.running ? Math.floor(ambient.elapsed / 100) * 100 : -1
+            pill: island.pill
+            morph: island.animationsAllowed && !island.character?.reducedMotion
+            baseRadius: island.size.r
+            pillRadius: Math.max(island.size.r, island.barHeight / 2)
+            earSize: island.earSize
+            fill: Qt.alpha(island.theme.window, island.fillOpacity)
+        }
+    }
+
     readonly property bool musicShown: !miniCollapsed && activity === "music" && player !== null && (mode === "compact" || mode === "peek")
     property real verticalAccum: 0
     MouseArea {
@@ -745,7 +939,7 @@ Item {
             if (island.mode === "tour")
                 return
             if (mouse.button === Qt.RightButton) {
-                if (!island.open || island.openedByHover) {
+                if (!island.open || (island.openedByHover && island.autoCollapse)) {
                     island.open = false
                     island.menuOpen = !island.menuOpen
                 }
@@ -889,8 +1083,8 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: 10
             anchors.rightMargin: 10 + island.characterWidth
-            name: visible ? island.idleAnimation.slice(8) : ""
-            playing: visible && !island.userIdle && (!island.animateOnHoverOnly || island.hovered)
+            name: visible && island.effectsAllowed ? island.idleAnimation.slice(8) : ""
+            playing: island.animationsAllowed && visible && !island.userIdle && (!island.animateOnHoverOnly || island.hovered)
         }
 
         AnimatedImage {
@@ -903,7 +1097,7 @@ Item {
             fillMode: Image.PreserveAspectFit
             source: visible ? island.idleAnimation : ""
             // Playing all day keeps the GPU awake, so by default it only plays under the pointer.
-            playing: visible && !island.userIdle && (!island.animateOnHoverOnly || island.hovered)
+            playing: island.animationsAllowed && visible && !island.userIdle && (!island.animateOnHoverOnly || island.hovered)
             asynchronous: true
         }
     }
@@ -921,7 +1115,7 @@ Item {
     Row {
         id: leftSummary
         opacity: island.musicSummary ? musicSlide.opacity : idleSlide.opacity
-        visible: island.musicSummary ? island.glances.time
+        visible: island.browserFace ? false : island.musicSummary ? island.glances.time
             : island.compactSummary && island.glance.kind === "clock" && !!island.glance.showTime
         anchors.left: parent.left
         anchors.leftMargin: 12
@@ -949,26 +1143,28 @@ Item {
         readonly property bool hasWeather: island.musicSummary
             ? !!island.glances.weather && Number.isFinite(island.weather?.temperature)
             : !!island.glance.showWeather
-        visible: island.compactSummary && (hasWeather || (!island.musicSummary && island.glance.updates > 0))
+        visible: !island.browserFace && island.compactSummary && (hasWeather || (!island.musicSummary && island.glance.updates > 0))
         anchors.right: historyChip.visible ? historyChip.left : parent.right
         anchors.rightMargin: historyChip.visible ? 6 : 12
         anchors.verticalCenter: parent.verticalCenter
         spacing: Math.max(2, island.itemSpacing - 1)
-        Kirigami.Icon {
+        WeatherGlyph {
             visible: weatherSummary.hasWeather
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(island.iconSize - 1, island.compactHeight - 8)
             height: width
-            source: W.describe(island.weather ? island.weather.code : -1).icon
-            color: palette.placeholderText
-            isMask: true
+            code: island.weather?.code ?? -1
+            temperature: island.weather?.temperature ?? NaN
+            fahrenheit: island.weather?.fahrenheit ?? false
+            wind: island.weather?.wind ?? NaN
+            motion: island.effectsAllowed && island.updatesAllowed && !island.userIdle && !island.character?.reducedMotion
         }
         Text {
             objectName: "glanceWeather"
             visible: weatherSummary.hasWeather
             anchors.verticalCenter: parent.verticalCenter
             text: island.weather ? island.weather.temperature + "°" : ""
-            color: palette.placeholderText
+            color: palette.windowText
             font.pixelSize: Math.min(island.textSize, island.compactHeight - 7)
             font.features: { "tnum": 1 }
         }
@@ -1023,7 +1219,7 @@ Item {
         id: historyChip
         opacity: island.musicSummary ? musicSlide.opacity : idleSlide.opacity
         objectName: "historyChip"
-        visible: island.showHistoryChip
+        visible: !island.browserFace && island.showHistoryChip
         anchors.verticalCenter: parent.verticalCenter
         readonly property bool small: island.compactLayout !== "classic"
         anchors.right: parent.right
@@ -1122,7 +1318,7 @@ Item {
     RowLayout {
         id: musicRow
         objectName: "compactMusicRow"
-        visible: island.musicSummary
+        visible: !island.browserFace && island.musicSummary
         opacity: musicSlide.opacity
         clip: true
         anchors.left: leftSummary.visible ? leftSummary.right : parent.left
@@ -1569,7 +1765,7 @@ Item {
     Row {
         id: indicators
         objectName: "indicators"
-        visible: island.showIndicators && (island.mode === "idle" || island.mode === "compact")
+        visible: !island.browserFace && island.showIndicators && (island.mode === "idle" || island.mode === "compact")
         anchors.right: island.compactSummary && weatherSummary.visible ? weatherSummary.left
             : island.compactSummary && historyChip.visible ? historyChip.left : parent.right
         anchors.rightMargin: island.compactSummary && (weatherSummary.visible || historyChip.visible) ? 6 : 12 + (island.compactSummary ? 0 : island.characterWidth)
@@ -1674,7 +1870,7 @@ Item {
             onCloseRequested: island.open = false
             showJoin: island.glances.meetings !== false
             onLinkRequested: url => {
-                island.open = false
+                if (island.autoCollapse) island.open = false
                 island.linkRequested(url)
             }
             shelf: island.shelf
@@ -1700,7 +1896,7 @@ Item {
             newNotifications: island.newNotifications
             onNotificationsLeft: island.notificationsLeft()
             onNotificationClicked: (entry, origin) => {
-                island.open = false
+                if (island.autoCollapse) island.open = false
                 island.notificationClicked(entry, origin)
             }
             extraTool: island.extraTool
@@ -1713,6 +1909,7 @@ Item {
             accentTint: island.musicTint
             timer: island.timer
             weather: island.weather
+            weatherMotion: island.updatesAllowed && island.effectsAllowed && !island.userIdle
             reducedMotion: !!island.character?.reducedMotion
             wifiBackend: island.wifiBackend
             onCityPicked: place => island.cityPicked(place)
@@ -1741,8 +1938,10 @@ Item {
             NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
         }
         onLoaded: item.forceActiveFocus()
-        sourceComponent: SettingsWindow {
+        sourceComponent: SettingsUI.SettingsWindow {
             prefs: island.settingsPrefs
+            islandTheme: island.visualTheme
+            performanceState: island.settingsPerformanceState
             calendar: island.settingsCalendar
             appConfig: island.settingsAppConfig
             blur: island.settingsBlur
@@ -1753,10 +1952,12 @@ Item {
             searchBackend: island.searchBackend
             searchShortcut: island.searchShortcut
             weatherKind: island.weatherKind
+            weatherCode: island.weather?.code ?? -1
             weatherTemperature: island.weather?.temperature ?? NaN
             audioBands: island.audioBands
             audioPlaying: island.playing
             onBackRequested: island.backFromSettings()
+            onWidgetRequested: name => { island.backFromSettings(); island.openTabFromKeyboard(name) }
             onCloseRequested: island.open = false
             onTourRequested: {
                 island.open = false

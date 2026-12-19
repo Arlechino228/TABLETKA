@@ -1,6 +1,8 @@
+import "layouts"
 import QtQuick
 import org.kde.kirigami as Kirigami
 import Island
+import "island"
 import "logic.js" as L
 import "smartbehavior.js" as S
 
@@ -8,10 +10,21 @@ Window {
     id: root
 
     property bool configured: false
-    readonly property bool fullSurface: smart.current.position !== 0
+    readonly property bool closeShellOutside: prefs.shell.closeOutside < 0
+        ? prefs.shell.layout === 0 : prefs.shell.closeOutside === 1
+    readonly property bool shellEnabled: prefs.shell.layout !== 0 || prefs.shell.edge >= 0
+    readonly property int shellPosition: !shellEnabled ? -1
+        : prefs.shell.edge >= 0 ? [0, 3, 6, 7][prefs.shell.edge] ?? 0
+        : prefs.shell.layout === 4 ? 6 : smart.prefs.position
+    readonly property bool verticalShell: shellPosition >= 6
+    readonly property bool shellFace: shellEnabled && (!smart.mini || (verticalShell && !smart.current.browserPeek)) && !island.tucked &&
+        (island.mode === "idle" || island.mode === "compact")
+    readonly property bool fullSurface: shellEnabled || smart.current.position !== 0
+    readonly property int nativeEdge: shellEnabled ? shellPosition : 0
+    onNativeEdgeChanged: if (configured) InputRegion.setShellEdge(root, nativeEdge)
     width: fullSurface ? (screen?.width || 900) : Math.min(900, screen?.width || 900)
     height: fullSurface ? (screen?.height || 760) : Math.min(760, screen?.height || 760, screen?.desktopAvailableHeight || 760)
-    visible: configured && (!smart.hidden || island.opacity > 0) && !smart.target.protected && (!smart.target.browserUnsafe || island.searchOpen)
+    visible: configured && !SystemStatus.editMode && !performance.hideIsland && (!smart.hidden || island.opacity > 0) && !smart.target.protected && (!smart.target.browserUnsafe || island.searchOpen)
     readonly property real classicGap: prefs.shape.topGap < 0 ? 6 * island.pillAmount : Math.max(0, Math.min(72, prefs.shape.topGap))
     readonly property rect outputArea: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
     readonly property rect availableArea: {
@@ -22,16 +35,18 @@ Window {
         const work = f.areas?.[screen?.name] ?? InputRegion.workArea(root)
         return work.width > 0 && work.height > 0 ? Qt.rect(work.x, work.y, work.width, work.height) : outputArea
     }
-    readonly property int zone: smart.exclusiveZone
+    readonly property int zone: performance.hideIsland ? 0 : smart.exclusiveZone > 0 && shellEnabled
+        ? Math.max(smart.exclusiveZone, Math.ceil(shell.thickness + shell.margin)) : smart.exclusiveZone
     onZoneChanged: if (configured) InputRegion.reserve(root, zone)
     onConfiguredChanged: if (configured) {
+        InputRegion.setShellEdge(root, nativeEdge)
         InputRegion.reserve(root, zone)
         updateInputRegion()
     }
     property rect searchArea
     readonly property rect islandPlacement: {
         const area = island.searchOpen ? searchArea : smart.adaptive && !smart.reveal ? availableArea : outputArea
-        const at = S.placement(area, smart.current.position, island.width, island.height, smart.prefs.margin)
+        const at = S.placement(area, shellEnabled ? shellPosition : smart.current.position, island.width, island.height, smart.prefs.margin)
         const originX = outputArea.x + (fullSurface ? 0 : (outputArea.width - width) / 2)
         return Qt.rect(at.x - originX, at.y - outputArea.y, island.width, island.height)
     }
@@ -57,14 +72,21 @@ Window {
     function updateInputRegion() {
         if (!configured)
             return
-        if (smart.passthrough || smart.hidden)
+        if (!visible || smart.passthrough || smart.hidden)
             InputRegion.setPassthrough(root)
+        else if (shellEnabled && !island.browserFace)
+            InputRegion.setRegions(root, shell.inputRects.concat(island.visible ? [island.inputRect] : []))
         else
             InputRegion.set(root, island.inputRect)
         updateBlur()
     }
     function updateBlur() {
-        InputRegion.setBlur(root, island.inputRect, island.blurRadius, !smart.passthrough && !smart.hidden && island.blurBehind && island.translucent && island.height > 0.5)
+        const blur = visible && performance.effectsAllowed && !smart.passthrough && !smart.hidden && !island.browserFace && island.blurBehind && island.translucent
+        if (shell.visible)
+            InputRegion.setBlurRegions(root, blur ? shell.inputRects.concat(island.visible ? [island.inputRect] : []) : [],
+                                       shell.thickness / 2)
+        else
+            InputRegion.setBlur(root, island.inputRect, island.blurRadius, blur && island.height > 0.5)
     }
 
     Prefs {
@@ -72,18 +94,49 @@ Window {
         location: "file://" + AppConfig.path
     }
 
+    readonly property int performanceIdleDelay: prefs.performance.idleEnabled ? prefs.performance.idleSeconds : 0
+    onPerformanceIdleDelayChanged: SystemStatus.setPerformanceIdleDelay(performanceIdleDelay)
+    onVisibleChanged: updateInputRegion()
+
+    PerformanceManager {
+        id: performance
+        prefs: prefs.performance
+        windowIdle: SystemStatus.performanceIdle
+        hidden: smart.hidden || smart.target.protected || (smart.target.browserUnsafe && !island.searchOpen)
+            || island.tucked || SystemStatus.editMode || !root.configured
+        engaged: island.searchOpen || (!hidden && (island.open || island.interactionHeld || island.hovered))
+        foreground: fullScreen.foreground
+        output: root.screen?.name ?? ""
+        onStateChanged: root.traceStep("performance " + ["active", "idle", "hidden", "gaming", "recovery"][state])
+        onEffectsAllowedChanged: root.updateBlur()
+        onSuspendHardwareChanged: HardwareControl.setMonitoringSuspended(suspendHardware)
+        readonly property bool suspendScan: state === PerformanceManager.Gaming || state === PerformanceManager.Hidden
+        onSuspendScanChanged: WifiNetworks.setScanSuspended(suspendScan)
+    }
+
     BlurSettings { id: blurSettings }
+
+    IslandGifs { id: gifLibrary }
+    IslandTheme {
+        id: islandTheme
+        store: prefs.islandStyle
+        legacy: prefs.style
+        systemLight: Kirigami.Theme.backgroundColor.hslLightness > 0.5
+        library: gifLibrary
+        motionAllowed: performance.effectsAllowed && !prefs.character.reducedMotion
+            && (!prefs.islandStyle.suspendOnBattery || SystemStatus.batteryState !== "Discharging")
+    }
 
     MprisPlayers { id: mpris }
 
     SoundSource {
         id: soundSource
-        monitorOutput: !smart.hidden && island.characterWantsLevel
+        monitorOutput: root.visible && performance.animationsAllowed && island.characterWantsLevel
     }
 
     AudioSpectrum {
         id: outputSpectrum
-        active: !smart.hidden && island.wantsSpectrum
+        active: root.visible && performance.effectsAllowed && island.wantsSpectrum
         output: soundSource.defaultOutput?.name || ""
     }
 
@@ -154,13 +207,13 @@ Window {
         id: fullScreen
         enabled: true
         screenName: root.screen ? root.screen.name : ""
-        trackCursor: root.visible && island.tracksCursor
+        trackCursor: root.visible && (performance.animationsAllowed && island.tracksCursor || (root.shellEnabled && prefs.shell.tray))
     }
     // Clicking into another app closes the panel; the pointer may never have touched it.
     Connections {
         target: fullScreen
         function onSwitched() {
-            if (!island.interactionHeld && !island.hardwareOperationPending)
+            if (root.closeShellOutside && !island.interactionHeld && !island.hardwareOperationPending)
                 island.open = false
         }
     }
@@ -203,15 +256,19 @@ Window {
 
     SmartBehavior {
         id: smart
+        characterPeek: true
         location: prefs.location
         foreground: fullScreen.foreground
         output: root.screen?.name ?? ""
         area: root.availableArea
         outputArea: root.outputArea
-        classicGap: root.classicGap
-        naturalWidth: island.sizes[island.activities.length ? "compact" : "idle"].w
-        naturalHeight: island.activities.length ? island.compactHeight : island.barHeight
-        interacting: island.hovered || island.interactionHeld || island.open || island.menuOpen || island.hardwareOperationPending
+        shellPosition: root.shellPosition
+        classicGap: root.shellEnabled ? smart.prefs.margin : root.classicGap
+        naturalWidth: root.shellEnabled ? (root.verticalShell ? shell.thickness : shell.naturalLength)
+                                        : island.sizes[island.activities.length ? "compact" : "idle"].w
+        naturalHeight: root.shellEnabled ? (root.verticalShell ? shell.naturalLength : shell.thickness)
+                                         : island.activities.length ? island.compactHeight : island.barHeight
+        interacting: shell.hovered || island.hovered || island.interactionHeld || island.open || island.menuOpen || island.hardwareOperationPending
         searchOpen: island.searchOpen
         settingsOpen: island.settingsOpen && island.open
         playing: island.playing
@@ -228,6 +285,13 @@ Window {
     Connections {
         target: linuxDesktop
         function onCommand(action) {
+            const recovering = performance.hideIsland
+            if (["search", "settings", "toggle", "launch"].includes(action))
+                performance.reveal()
+            if (recovering && action === "toggle") {
+                smart.command("launch")
+                return
+            }
             if (action === "search")
                 root.toggleSearch()
             else
@@ -236,12 +300,14 @@ Window {
     }
     PanelShortcut {
         onActivated: {
+            performance.reveal()
             if (smart.target.protected)
                 return
             smart.command("launch")
             island.toggleFromKeyboard()
         }
         onClipboardActivated: {
+            performance.reveal()
             if (smart.target.protected)
                 return
             smart.command("launch")
@@ -354,6 +420,13 @@ Window {
 
     TimerModel {
         id: timerModel
+        plannerStore: prefs.calendar
+        statsReader: () => SystemStatus.homeStats()
+        onAlarmDue: (day, note) => {
+            const body = note || day
+            Notifier.timerDone(qsTr("Alarm"), body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"))
+            root.alert({kind:"notification",title:qsTr("Alarm"),body:body,icon:"alarm-clock",desktopEntry:""}, 15000)
+        }
         onFinished: Notifier.timerDone()
         onPhaseFinished: (ended, next) => {
             const m = L.pomodoroMessage(ended, next, next === "work" ? workMinutes : next === "longBreak" ? longBreakMinutes : breakMinutes)
@@ -363,6 +436,7 @@ Window {
 
     WeatherSource {
         id: weatherSource
+        suspended: performance.deferWeather
         override: prefs.weather.city !== ""
             ? { latitude: prefs.weather.latitude, longitude: prefs.weather.longitude, city: prefs.weather.city }
             : null
@@ -431,13 +505,133 @@ Window {
         onTriggered: if (source.player) MprisSeeks.askPosition(source.player.identity || "", source.player.track || "")
     }
 
+    ShellTray {
+        id: shellTray
+        active: root.shellEnabled && prefs.shell.tray
+    }
+
+    property string shellClock: Qt.formatTime(new Date(), "hh:mm")
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.visible && shell.visible && prefs.shell.clock
+        triggeredOnStart: true
+        onTriggered: root.shellClock = Qt.formatTime(new Date(), "hh:mm")
+    }
+
+    ShellLayout {
+        id: shell
+        prefs: root.shellSettings
+        visible: root.shellFace && opacity > 0
+        opacity: island.opacity
+        position: Math.max(0, root.shellPosition)
+        area: {
+            const a = smart.adaptive && !smart.reveal ? root.availableArea : root.outputArea
+            return Qt.rect(a.x - root.outputArea.x, a.y - root.outputArea.y, a.width, a.height)
+        }
+        margin: smart.prefs.margin
+        coreWidth: Math.min(Math.max(100, root.width * 0.52),
+                       island.sizes[island.activities.length ? "compact" : "idle"].w)
+        coreHeight: island.activities.length ? island.compactHeight : island.barHeight
+        visualTheme: islandTheme
+        material: island.material
+        fill: Qt.alpha(island.theme.window, island.fillOpacity)
+        foreground: island.theme.windowText
+        reducedMotion: root.reduceShellMotion
+        mini: smart.mini
+        character: prefs.shell.face ? prefs.character : null
+        accent: island.material?.accent ?? prefs.style.accent
+        characterMoving: performance.animationsAllowed && !prefs.character.reducedMotion && prefs.character.compactMotion && shell.visible
+        characterAsleep: SystemStatus.userIdle && prefs.character.sleep
+        apps: {
+            if (!root.shellEnabled) return []
+            const pinned = root.shellSettings.pinned ? tabletkaSearch.pinnedApps : []
+            const running = root.shellSettings.running || pinned.length ? tabletkaSearch.desktopApps(fullScreen.runningApps) : []
+            const pinnedIds = pinned.map(app => app.id)
+            const result = pinned.map(app => {
+                const window = running.find(item => item.id === app.id)
+                return Object.assign({}, app, {action: "pinned", colorIcon: true, running: !!window,
+                    windowId: window?.windowId ?? "", indicator: root.shellSettings.running})
+            })
+            if (root.shellSettings.running)
+                result.push(...running.filter(app => !pinnedIds.includes(app.id))
+                    .map(app => Object.assign({action: "running", colorIcon: true, running: true, indicator: true}, app)))
+            return result
+        }
+        status: {
+            const p = root.shellSettings
+            const player = source.player
+            const entries = []
+            if (p.clock) entries.push({name: qsTr("Clock"), text: root.shellClock, action: "home"})
+            if (p.weather) entries.push({name: qsTr("Weather"), icon: "weather-few-clouds", action: "weather"})
+            if (p.notifications) entries.push({name: qsTr("Notifications (%1)").arg(history.newCount),
+                icon: history.newCount ? "notification-active" : "notifications", action: "notifications"})
+            if (p.wifi) entries.push({name: qsTr("Wi-Fi"), icon: SystemStatus.wifi ? "network-wireless-connected-100-symbolic" : "network-wireless-disconnected-symbolic", action: "wifi"})
+            if (p.bluetooth) entries.push({name: qsTr("Bluetooth"), icon: SystemStatus.bluetooth ? "network-bluetooth-activated-symbolic" : "network-bluetooth-inactive-symbolic", action: "bluetooth"})
+            if (p.volume) entries.push({name: qsTr("Volume"), icon: soundSource.defaultOutput?.muted ? "audio-volume-muted" : "audio-volume-high", action: "mixer"})
+            if (p.battery && SystemStatus.battery >= 0) entries.push({name: qsTr("Battery (%1%)").arg(SystemStatus.battery),
+                icon: "battery-" + String(Math.round(SystemStatus.battery / 10) * 10).padStart(3, "0")
+                    + (SystemStatus.charging ? "-charging-symbolic" : "-symbolic"), action: "power"})
+            if (p.media && player) {
+                if (player.canGoPrevious !== false) entries.push({name: qsTr("Previous track"), icon: "media-skip-backward", action: "previous"})
+                entries.push({name: qsTr("Play or pause"), icon: island.playing ? "media-playback-pause" : "media-playback-start", action: "play"})
+                if (player.canGoNext !== false) entries.push({name: qsTr("Next track"), icon: "media-skip-forward", action: "next"})
+            }
+            if (p.tray) entries.push(...shellTray.items.map(item => Object.assign({action: "tray", colorIcon: true}, item)))
+            return entries
+        }
+        onInputRectsChanged: root.updateInputRegion()
+        onInvoked: (entry, menu) => {
+            switch (entry.action) {
+            case "home":
+                if (menu) island.showSettings(12)
+                else island.openSearchTool("home")
+                break
+            case "pinned":
+                if (menu) tabletkaSearch.toggleFavorite(entry.id)
+                else if (entry.running) WindowActivator.activate(entry.windowId)
+                else tabletkaSearch.activate(entry)
+                break
+            case "running":
+                if (menu && entry.kind === "Apps") tabletkaSearch.toggleFavorite(entry.id)
+                else WindowActivator.activate(entry.windowId)
+                break
+            case "tray": {
+                const cursor = fullScreen.cursorAvailable ? fullScreen.cursor
+                    : Qt.point(root.outputArea.x + shell.x + shell.width / 2, root.outputArea.y + shell.y + shell.height / 2)
+                shellTray.activate(entry.id, Math.round(cursor.x), Math.round(cursor.y), menu)
+                break
+            }
+            case "bluetooth": tabletkaSearch.openSystemModule("kcm_bluetooth"); break
+            case "play": source.player?.PlayPause(); break
+            case "previous": source.player?.Previous(); break
+            case "next": source.player?.Next(); break
+            default: island.openSearchTool(entry.action)
+            }
+        }
+    }
+
+    readonly property var shellSettings: prefs.shell
+    readonly property bool reduceShellMotion: prefs.character.reducedMotion
+
     Island {
         id: island
-        x: root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.width - width, root.islandPlacement.x)) : (root.width - width) / 2
-        y: root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.height - height, root.islandPlacement.y))
+        visualTheme: islandTheme
+        settingsPerformanceState: [qsTr("Active"), qsTr("Idle"), qsTr("Hidden"), qsTr("Gaming"), qsTr("Recovery")][performance.state]
+        effectsAllowed: performance.effectsAllowed
+        animationsAllowed: performance.animationsAllowed
+        updatesAllowed: root.visible
+        x: root.shellFace && !root.verticalShell ? shell.x + (shell.width - width) / 2
+            : root.verticalShell && !root.shellFace
+                ? (root.shellPosition === 6 ? Math.min(root.width - width, shell.x + shell.thickness + shell.margin)
+                                           : Math.max(0, shell.x - shell.margin - width))
+            : root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.width - width, root.islandPlacement.x)) : (root.width - width) / 2
+        y: root.shellFace && !root.verticalShell ? shell.y + (shell.height - height) / 2
+            : root.fullSurface || smart.adaptive ? Math.max(0, Math.min(root.height - height, root.islandPlacement.y))
                            : root.classicGap
         opacity: smart.hidden ? 0 : smart.passthrough ? Math.max(15, Math.min(100, smart.prefs.clickOpacity)) / 100 : 1
-        visible: opacity > 0
+        visible: opacity > 0 && !(root.verticalShell && root.shellFace)
+        onVisibleChanged: root.updateInputRegion()
         Behavior on opacity {
             enabled: smart.prefs.smooth && !smart.target.browserUnsafe && !prefs.character.reducedMotion
             NumberAnimation { duration: Math.max(0, smart.prefs.duration); easing.type: Easing.OutCubic }
@@ -453,16 +647,18 @@ Window {
                      && !prefs.character.reducedMotion && !island.open
             NumberAnimation { duration: smart.prefs.duration; easing.type: Easing.OutCubic }
         }
-        pill: (root.fullSurface && smart.current.position !== 0) || prefs.style.look === "pill"
+        pill: root.shellEnabled || (root.fullSurface && smart.current.position !== 0) || prefs.style.look === "pill"
+        browserSession: !!smart.current.browserPeek
         smartMini: smart.mini
         smartMinimumWidth: smart.adaptive && smart.prefs.resize && !open ? smart.prefs.minWidth : 0
         smartMinimumHeight: smart.adaptive && !open && !alert && !tourActive ? smart.current.height : 0
         compactLayout: prefs.style.compactLayout
         maxExpandedHeight: Math.max(0, root.height - (root.fullSurface ? 0 : y) - 8)
-        maxExpandedWidth: root.width - 24
+        maxExpandedWidth: Math.max(0, root.width - 24 - (root.verticalShell ? shell.thickness : 0))
         maxCompactWidth: Math.max(0, Math.min(root.width - 16,
-            smart.adaptive && !open && !alert && !menuOpen && !tourActive && !smart.reveal ? smart.current.width : root.width))
-        palette.accent: prefs.style.accent
+            root.shellFace && !root.verticalShell ? shell.coreWidth :
+            smart.adaptive && !browserSession && !open && !alert && !menuOpen && !tourActive && !smart.reveal ? smart.current.width : root.width))
+        palette.accent: island.material?.accent ?? prefs.style.accent
         player: source.player
         playerChoices: source.choices
         onPlayerPicked: p => source.pin(p)
@@ -479,12 +675,13 @@ Window {
         artUrl: source.artUrl
         lightTheme: prefs.style.theme === "light" || (prefs.style.theme === "system" && Kirigami.Theme.backgroundColor.hslLightness > 0.5)
         customColor: prefs.style.color || "transparent"
-        fillOpacity: L.islandOpacity(prefs.style.opacity, prefs.style.translucent) / 100
-        blurBehind: prefs.style.translucent
+        fillOpacity: island.material ? (island.material.blur && !blurSettings.effect ? Math.max(78, island.material.opacity) : island.material.opacity) / 100
+            : L.islandOpacity(prefs.style.opacity, prefs.style.translucent) / 100
+        blurBehind: island.material?.blur ?? prefs.style.translucent
         onBlurRadiusChanged: root.updateBlur()
         onTranslucentChanged: root.updateBlur()
         onBlurBehindChanged: root.updateBlur()
-        liveEdge: prefs.style.liveBars
+        liveEdge: performance.effectsAllowed && prefs.style.liveBars
         audioBands: outputSpectrum.bands
         pillLyrics: prefs.behaviour.pillLyrics
         coverTinted: coverColor.valid
@@ -517,7 +714,8 @@ Window {
         holidays: holidaySource
         observances: prefs.calendar.observances
         history: history
-        newNotifications: history.newCount
+        newNotifications: prefs.shell.notifications ? history.newCount : 0
+        showCompactMedia: prefs.shell.media
         onNotificationsLeft: history.leave()
         colors: L.toList(prefs.tools.colors)
         onColorPickRequested: SystemStatus.pickColor()
@@ -548,7 +746,9 @@ Window {
         edgeEffects: prefs.effects
         cycleInterval: prefs.behaviour.cycleSeconds * 1000
         swipeHold: prefs.behaviour.swipeHoldSeconds * 1000
-        openOnHover: prefs.behaviour.openOnHover
+        autoCollapse: prefs.shell.layout === 0
+        openOnHover: !browserSession && !root.verticalShell && (prefs.shell.hover < 0
+                     ? prefs.shell.layout === 0 && prefs.behaviour.openOnHover : prefs.shell.hover === 1)
                      && !(smart.adaptive && smart.prefs.browsers &&
                           (S.browser(fullScreen.foreground.app) || S.browser(fullScreen.foreground.resourceClass)))
         character: prefs.character
@@ -581,7 +781,7 @@ Window {
         // Layer shell centers the top-anchored window on its output.
         desktopCursor: Qt.point(fullScreen.cursor.x - Screen.virtualX - (root.fullSurface ? 0 : (Screen.width - root.width) / 2),
                                 fullScreen.cursor.y - Screen.virtualY)
-        panelTime: prefs.panel.time
+        panelTime: prefs.panel.time && prefs.shell.clock
         panelDate: prefs.panel.date
         battery: SystemStatus.battery
         charging: SystemStatus.charging
@@ -591,7 +791,7 @@ Window {
         powerBackend: PowerActions
         batteryBackend: SystemStatus
         idleMode: prefs.idle.mode
-        glances: ({ events: prefs.idle.events, battery: prefs.idle.battery, time: prefs.idle.time, weather: prefs.idle.weather, updates: prefs.idle.updates, meetings: prefs.show.meetings })
+        glances: ({ events: prefs.idle.events, battery: prefs.idle.battery && prefs.shell.battery, time: prefs.idle.time && prefs.shell.clock, weather: prefs.idle.weather, updates: prefs.idle.updates, meetings: prefs.show.meetings })
         updates: updatesWatcher.count
         updatePackages: updatesWatcher.packages
         btDevices: btWatcher.devices
@@ -637,7 +837,7 @@ Window {
     // The tour waits until startup's burst of alerts is over.
     Timer {
         interval: 4000
-        running: !smart.hidden && !prefs.behaviour.tourSeen && (!smart.adaptive || !fullScreen.foreground.app)
+        running: root.visible && !smart.hidden && !prefs.behaviour.tourSeen && (!smart.adaptive || !fullScreen.foreground.app)
         onTriggered: island.startTour()
     }
 
@@ -673,7 +873,7 @@ Window {
 
     // A backstop for the charge level; plugging in and pulling the charger arrive from UPower at once.
     Timer {
-        interval: 20000
+        interval: performance.prioritizeGaming ? 300000 : performance.suspendHardware ? 120000 : 20000
         repeat: true
         running: true
         triggeredOnStart: true
@@ -682,7 +882,7 @@ Window {
 
     // Plasma's edit mode puts its toolbar where the island sits. It sends no change signal, so ask once a second.
     Timer {
-        interval: 1000
+        interval: SystemStatus.editMode ? 1000 : performance.prioritizeGaming ? 30000 : !root.visible ? 15000 : 1000
         repeat: true
         running: true
         onTriggered: SystemStatus.refreshEditMode()
@@ -691,11 +891,8 @@ Window {
     Connections {
         target: SystemStatus
         function onChanged() {
-            if (root.visible === SystemStatus.editMode) {
+            if (SystemStatus.editMode)
                 island.open = false
-                root.visible = !SystemStatus.editMode
-                root.updateInputRegion()
-            }
         }
         function onAboutToScreenshot() { island.open = false }
         function onColorPicked(hex) {
@@ -707,6 +904,8 @@ Window {
     }
 
     Component.onCompleted: {
+        SystemStatus.setPerformanceIdleDelay(performanceIdleDelay)
+        PowerActions.refresh()
         updateInputRegion()
         PlasmaSettings.setOsdEnabled(!islandLevels)
         PlasmaSettings.setPopupsEnabled(!islandNotifications)

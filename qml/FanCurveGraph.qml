@@ -15,7 +15,7 @@ Item {
     readonly property bool stale: dirty && source !== savedCurve
     readonly property real plotLeft: 37
     readonly property real plotTop: 10
-    readonly property real plotWidth: Math.max(1, width - plotLeft - 12)
+    readonly property real plotWidth: Math.max(1, width - plotLeft - 22)
     readonly property real plotHeight: Math.max(1, height - plotTop - 23)
     readonly property int minTemp: points.length ? Math.max(0, Math.min(20, points[0].temp)) : 20
 
@@ -67,8 +67,8 @@ Item {
             ctx.reset()
             ctx.font = "10px sans-serif"
             ctx.lineWidth = 1
-            ctx.strokeStyle = graph.palette.mid
-            ctx.globalAlpha = 0.55
+            ctx.strokeStyle = graph.palette.windowText
+            ctx.globalAlpha = 0.8
             ctx.fillStyle = graph.palette.windowText
             ctx.textAlign = "right"
             for (let pct = 0; pct <= 100; pct += 25) {
@@ -76,7 +76,9 @@ Item {
                 ctx.beginPath()
                 ctx.moveTo(graph.plotLeft, y)
                 ctx.lineTo(graph.plotLeft + graph.plotWidth, y)
+                ctx.globalAlpha = 0.13
                 ctx.stroke()
+                ctx.globalAlpha = 0.8
                 ctx.fillText(pct + "%", graph.plotLeft - 5, y + 3)
             }
             ctx.textAlign = "center"
@@ -89,18 +91,29 @@ Item {
             ctx.lineJoin = "round"
             ctx.lineCap = "round"
             ctx.strokeStyle = graph.tint
-            ctx.lineWidth = 2
+            ctx.lineWidth = 2.5
             graph.points.forEach((point, index) => {
                 const x = graph.xFor(point.temp), y = graph.yFor(point.pwm)
                 if (index === 0) ctx.moveTo(x, y)
                 else ctx.lineTo(x, y)
             })
             ctx.stroke()
+            ctx.lineTo(graph.xFor(graph.points[graph.points.length - 1].temp), graph.yFor(0))
+            ctx.lineTo(graph.xFor(graph.points[0].temp), graph.yFor(0))
+            ctx.closePath()
+            const area = ctx.createLinearGradient(0, 0, 0, graph.yFor(0))
+            area.addColorStop(0, Qt.alpha(graph.tint, 0.28))
+            area.addColorStop(1, Qt.alpha(graph.tint, 0.025))
+            ctx.fillStyle = area
+            ctx.fill()
             graph.points.forEach((point, index) => {
                 ctx.beginPath()
                 ctx.fillStyle = index === graph.selected ? graph.palette.windowText : graph.tint
                 ctx.arc(graph.xFor(point.temp), graph.yFor(point.pwm), index === graph.selected ? 6 : 4, 0, 2 * Math.PI)
                 ctx.fill()
+                ctx.strokeStyle = graph.palette.base
+                ctx.lineWidth = 1.4
+                ctx.stroke()
             })
         }
     }

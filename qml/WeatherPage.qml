@@ -6,6 +6,7 @@ import "weather.js" as W
 
 ColumnLayout {
     id: page
+    property bool motion: false
     required property var weather
     signal backRequested()
     signal forecastRequested(string url)
@@ -33,7 +34,7 @@ ColumnLayout {
     spacing: 9
 
     function number(value, suffix, digits) {
-        return typeof value === "number" && isFinite(value) ? value.toFixed(digits || 0) + suffix : "—"
+        return typeof value === "number" && isFinite(value) ? (Number(value.toFixed(digits || 0)) === 0 ? "0" : value.toFixed(digits || 0)) + suffix : "—"
     }
     function dateLabel(iso) {
         const parts = iso.split("-").map(Number)
@@ -47,10 +48,7 @@ ColumnLayout {
 
     readonly property var days: weather?.days || []
     readonly property var hours: weather?.detailedHours || []
-    readonly property var lows: days.map(day => day.low).filter(Number.isFinite)
-    readonly property var highs: days.map(day => day.high).filter(Number.isFinite)
-    readonly property real rangeStart: lows.length ? Math.min(...lows) : 0
-    readonly property real rangeSpan: Math.max(1, (highs.length ? Math.max(...highs) : 1) - rangeStart)
+    readonly property string degrees: weather?.fahrenheit ? "°F" : "°C"
     readonly property int code: weather?.code ?? -1
     readonly property bool sunny: code >= 0 && code <= 2
     readonly property bool snowy: (code >= 71 && code <= 77) || code === 85 || code === 86
@@ -58,7 +56,6 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        PillButton { text: qsTr("Home"); onClicked: page.backRequested() }
         Label {
             visible: !page.searchOpen
             text: page.weather?.city || qsTr("Weather")
@@ -146,17 +143,19 @@ ColumnLayout {
                 RowLayout {
                     Label { text: qsTr("CURRENT WEATHER"); color: "#c7d2df"; font.pixelSize: 10; font.letterSpacing: 1 }
                     Item { Layout.fillWidth: true }
-                    Kirigami.Icon {
-                        source: W.describe(page.code).icon
+                    WeatherGlyph {
+                        code: page.code
+                        temperature: page.weather?.temperature ?? NaN
+                        fahrenheit: page.weather?.fahrenheit ?? false
+                        wind: page.weather?.wind ?? NaN
+                        motion: page.motion
                         Layout.preferredWidth: 28
                         Layout.preferredHeight: 28
-                        color: "#f0e2c6"
-                        isMask: true
                     }
                 }
-                Label { text: page.number(page.weather?.temperature, "°"); font.pixelSize: 53; font.weight: Font.Light; color: "#ffffff" }
+                Label { text: page.number(page.weather?.temperature, page.degrees); font.pixelSize: 53; font.weight: Font.Light; color: "#ffffff" }
                 Label { text: W.describe(page.code).text || qsTr("Forecast unavailable"); color: "#ffffff"; font.bold: true }
-                Label { text: qsTr("Feels like %1   H %2   L %3").arg(page.number(page.weather?.feelsLike, "°")).arg(page.number(page.weather?.high, "°")).arg(page.number(page.weather?.low, "°")); color: "#d5dce7" }
+                Label { text: qsTr("Feels %1   Max %2   Min %3").arg(page.number(page.weather?.feelsLike, "°")).arg(page.number(page.weather?.high, "°")).arg(page.number(page.weather?.low, "°")); color: "#d5dce7" }
                 Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: "#ffffff"; opacity: .15; Layout.topMargin: 5 }
                 GridLayout {
                     Layout.fillWidth: true
@@ -214,11 +213,12 @@ ColumnLayout {
                         Repeater {
                             model: page.hours
                             ColumnLayout {
+                                Layout.preferredWidth: 54
                                 required property var modelData
                                 Layout.fillWidth: true
                                 spacing: 2
-                                Label { Layout.alignment: Qt.AlignHCenter; text: modelData.hour + ":00"; color: palette.placeholderText }
-                                Kirigami.Icon { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 14; Layout.preferredHeight: 14; source: W.describe(modelData.code).icon }
+                                Label { Layout.alignment: Qt.AlignHCenter; text: modelData.hour + ":00"; color: palette.windowText; font.pixelSize: 11 }
+                                WeatherGlyph { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 14; Layout.preferredHeight: 14; code: modelData.code; temperature: modelData.temperature; fahrenheit: page.weather?.fahrenheit ?? false }
                                 Label { Layout.alignment: Qt.AlignHCenter; text: page.number(modelData.temperature, "°"); font.bold: true }
                                 Label { Layout.alignment: Qt.AlignHCenter; text: page.number(modelData.chance, "%"); color: "#86aee0"; font.pixelSize: 10 }
                             }
@@ -249,29 +249,15 @@ ColumnLayout {
                             Layout.minimumHeight: 22
                             spacing: 7
                             Label { Layout.preferredWidth: 77; text: page.dateLabel(day.modelData.date) }
-                            Kirigami.Icon { Layout.preferredWidth: 15; Layout.preferredHeight: 15; source: W.describe(day.modelData.code).icon }
-                            Label { Layout.preferredWidth: 32; text: page.number(day.modelData.chance, "%"); color: "#86aee0"; font.pixelSize: 10 }
-                            Label { Layout.preferredWidth: 29; horizontalAlignment: Text.AlignRight; text: page.number(day.modelData.low, "°"); color: palette.placeholderText }
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitHeight: 5
-                                radius: 2.5
-                                color: palette.alternateBase
-                                Rectangle {
-                                    objectName: "dailyTemperatureRange"
-                                    visible: Number.isFinite(day.modelData.low) && Number.isFinite(day.modelData.high)
-                                    x: Math.max(0, (day.modelData.low - page.rangeStart) / page.rangeSpan * parent.width)
-                                    width: Math.min(parent.width - x, Math.max(2, (day.modelData.high - day.modelData.low) / page.rangeSpan * parent.width))
-                                    height: parent.height
-                                    radius: 2.5
-                                    gradient: Gradient {
-                                        orientation: Gradient.Horizontal
-                                        GradientStop { position: 0; color: "#77a9df" }
-                                        GradientStop { position: 1; color: "#efc384" }
-                                    }
-                                }
+                            WeatherGlyph { Layout.preferredWidth: 15; Layout.preferredHeight: 15; code: day.modelData.code; temperature: day.modelData.high; fahrenheit: page.weather?.fahrenheit ?? false }
+                            Label { Layout.fillWidth: true; elide: Text.ElideRight; text: W.describe(day.modelData.code).text || "—" }
+                            Label { Layout.preferredWidth: 70; text: page.number(day.modelData.chance, "%") + " precip."; color: palette.placeholderText }
+                            RowLayout {
+                                objectName: "dailyTemperatureRange"
+                                spacing: 10
+                                Label { Layout.preferredWidth: 68; text: "Min  " + page.number(day.modelData.low, page.degrees); color: palette.windowText }
+                                Label { Layout.preferredWidth: 72; text: "Max  " + page.number(day.modelData.high, page.degrees); font.bold: true }
                             }
-                            Label { Layout.preferredWidth: 29; text: page.number(day.modelData.high, "°"); font.bold: true }
                         }
                     }
                 }

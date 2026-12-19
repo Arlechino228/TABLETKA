@@ -4,6 +4,7 @@ import QtQuick.Controls as QQC
 import "../qml/characters.js" as C
 import QtTest
 import "../qml"
+import "../qml/settings"
 import "../qml/logic.js" as L
 
 TestCase {
@@ -39,6 +40,16 @@ TestCase {
         return { prefs, win }
     }
 
+    function clickInPage(win, item) {
+        waitForRendering(win.contentItem)
+        wait(30)
+        const flick = win.activePage.contentItem
+        const point = item.mapToItem(flick.contentItem, 0, 0)
+        flick.contentY = Math.max(0, Math.min(point.y - 20, flick.contentHeight - flick.height))
+        waitForRendering(win.contentItem)
+        mouseClick(item)
+    }
+
     function test_numeric_entry_clamps_and_updates_live() {
         const { prefs, win } = make()
         win.page = 0
@@ -60,9 +71,12 @@ TestCase {
 
     function test_character_gallery_selects_roster() {
         const { prefs, win } = make()
-        win.page = win.pages.findIndex(page => page.label === "Character")
+        win.query = "camera"
+        const characterResult = win.results.find(result => result.pageTitle === "Character")
+        verify(characterResult)
+        win.reveal(characterResult)
         tryVerify(() => findChild(win, "characterCard-camera").visible)
-        compare(C.gallery.length, 19)
+        compare(C.gallery.length, 25)
         for (const entry of C.gallery)
             verify(findChild(win, "characterCard-" + entry.key))
         mouseClick(findChild(win, "characterCard-camera"))
@@ -181,15 +195,17 @@ TestCase {
     function test_cover_tint_switch() {
         const { prefs, win } = make()
         win.page = 0
+        findChild(win, "advancedAppearance").expanded = true
         const box = findChild(win.contentItem, "coverTint")
         verify(box.checked)
-        mouseClick(box)
+        clickInPage(win, box)
         compare(prefs.style.coverTint, false)
     }
 
     function test_theme_settings() {
         const { prefs, win } = make()
         win.page = 0
+        findChild(win, "advancedAppearance").expanded = true
         const picker = findChild(win.contentItem, "themePicker")
         compare(picker.currentValue, "dark")
         prefs.style.theme = "light"
@@ -203,19 +219,20 @@ TestCase {
         verify(!box.enabled)
         prefs.style.opacity = 70
         verify(box.enabled)
-        mouseClick(box)
+        clickInPage(win, box)
         compare(prefs.style.translucent, true)
     }
 
     function test_island_colour_and_opacity() {
         const { prefs, win } = make()
         win.page = 0
+        findChild(win, "advancedAppearance").expanded = true
         prefs.style.color = ""
         verify(findChild(win.contentItem, "islandColor0").current)
-        mouseClick(findChild(win.contentItem, "islandColor3"))
+        clickInPage(win, findChild(win.contentItem, "islandColor3"))
         compare(prefs.style.color, "#0b1f33")
         verify(findChild(win.contentItem, "islandColor3").current)
-        mouseClick(findChild(win.contentItem, "islandColor0"))
+        clickInPage(win, findChild(win.contentItem, "islandColor0"))
         compare(prefs.style.color, "")
         // Opacity: unset shows 100%, or the old see-through 78%.
         prefs.style.opacity = -1

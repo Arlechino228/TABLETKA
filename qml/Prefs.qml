@@ -8,10 +8,12 @@ QtObject {
     required property string location
 
     readonly property var defaults: ({
+        performance: { profile: 1, detectFullscreen: true, hideFullscreen: false, idleEnabled: true, idleSeconds: 60, suspendHidden: true, reduceHardware: true, exceptions: "" },
         style: { look: "notch", compactLayout: "centered", accent: "#0a84ff", coverTint: true, liveBars: true, theme: "dark", translucent: false, color: "", opacity: -1 },
+        shell: { layout: 0, edge: -1, pinned: true, running: true, tray: true, clock: true, notifications: true, wifi: true, bluetooth: true, volume: true, battery: true, media: true, closeOutside: -1, hover: -1, iconSize: 0, spacing: 0, radius: 0, separation: true, weather: false, face: true },
         shape: { musicWidth: 0, musicHeight: 0, panelWidth: 860, panelHeight: 0, topGap: -1, spacing: 6, iconSize: 15, textSize: 12, height: 32, idleWidth: 180, compactWidth: 260, radius: 12, ears: 8 },
         behaviour: { openingDelay: 110, expandDuration: 240, shrinkDuration: 240, hoverSensitivity: 100, motionIntensity: 100, cycleSeconds: 6, swipeHoldSeconds: 15, pausedMinutes: 5, openOnHover: true, collapseDelay: 350, keepWhileInteracting: true, coverLookup: true, lyrics: true, pillLyrics: true, lyricSourcesOff: [] },
-        character: { size: 30, bodyColor: "", alternateEyeColor: "", enabled: true, style: "eyes", intensity: 100, charging: true, compactMotion: true, reducedMotion: false, eyeSize: 11, spacing: 6, color: "#ffffff", sensitivity: 65, music: true, weather: true, notifications: true, sleep: true, speed: 100 },
+        character: { gif: "", size: 30, bodyColor: "", alternateEyeColor: "", enabled: true, style: "eyes", intensity: 100, charging: true, compactMotion: true, reducedMotion: false, eyeSize: 11, spacing: 6, color: "#ffffff", sensitivity: 65, music: true, weather: true, notifications: true, sleep: true, speed: 100 },
         effects: { snowSize: 7, snowDensity: 100, snowSpeed: 100, rainSize: 7, rainFrequency: 100, spectrumIntensity: 100, spectrumHeight: 19, edgeThickness: 3 },
         weather: { city: "", effects: true, rainEffect: true, snowEffect: true, latitude: 0, longitude: 0, fahrenheit: false },
         quickButtons: { hidden: [] },
@@ -23,6 +25,19 @@ QtObject {
     })
 
     // look: "notch" (joined to the top edge) or "pill" (floating below it).
+    property Settings islandStyle: Settings {
+        location: prefs.location
+        category: "islandStyle"
+        property string selected: "solid"
+        property string compactScene: "default"
+        property string expandedScene: "default"
+        property string overrides: "{}"
+        property string background: "{}"
+        property string character: "{}"
+        property string presets: "[]"
+        property bool suspendOnBattery: true
+    }
+
     property Settings style: Settings {
         location: prefs.location
         category: "style"
@@ -41,6 +56,44 @@ QtObject {
         property string color: prefs.defaults.style.color
         // Percent, 20..100; -1 until first set (see L.islandOpacity).
         property int opacity: prefs.defaults.style.opacity
+    }
+
+    property Settings performance: Settings {
+        location: prefs.location
+        category: "performance"
+        property int profile: prefs.defaults.performance.profile
+        property int idleSeconds: prefs.defaults.performance.idleSeconds
+        property bool detectFullscreen: prefs.defaults.performance.detectFullscreen
+        property bool hideFullscreen: prefs.defaults.performance.hideFullscreen
+        property bool idleEnabled: prefs.defaults.performance.idleEnabled
+        property bool suspendHidden: prefs.defaults.performance.suspendHidden
+        property bool reduceHardware: prefs.defaults.performance.reduceHardware
+        property string exceptions: prefs.defaults.performance.exceptions
+    }
+
+    property Settings shell: Settings {
+        location: prefs.location
+        category: "islandShell"
+        property int layout: prefs.defaults.shell.layout
+        property int edge: prefs.defaults.shell.edge
+        property int closeOutside: prefs.defaults.shell.closeOutside
+        property int hover: prefs.defaults.shell.hover
+        property int iconSize: prefs.defaults.shell.iconSize
+        property int spacing: prefs.defaults.shell.spacing
+        property int radius: prefs.defaults.shell.radius
+        property bool separation: prefs.defaults.shell.separation
+        property bool weather: prefs.defaults.shell.weather
+        property bool face: prefs.defaults.shell.face
+        property bool pinned: prefs.defaults.shell.pinned
+        property bool running: prefs.defaults.shell.running
+        property bool tray: prefs.defaults.shell.tray
+        property bool clock: prefs.defaults.shell.clock
+        property bool notifications: prefs.defaults.shell.notifications
+        property bool wifi: prefs.defaults.shell.wifi
+        property bool bluetooth: prefs.defaults.shell.bluetooth
+        property bool volume: prefs.defaults.shell.volume
+        property bool battery: prefs.defaults.shell.battery
+        property bool media: prefs.defaults.shell.media
     }
 
     property Settings shape: Settings {
@@ -92,6 +145,7 @@ QtObject {
         property string bodyColor: prefs.defaults.character.bodyColor
         property int size: prefs.defaults.character.size
         property string style: prefs.defaults.character.style
+        property string gif: prefs.defaults.character.gif
         property int intensity: prefs.defaults.character.intensity
         property bool charging: prefs.defaults.character.charging
         property bool compactMotion: prefs.defaults.character.compactMotion
@@ -112,6 +166,7 @@ QtObject {
     property Settings calendar: Settings {
         location: prefs.location
         category: "calendar"
+        property string plannerJson: "{}"
         property var icsUrls: []
         property var disabled: []
         property int refreshMinutes: 15

@@ -37,6 +37,7 @@ QtObject {
     property real rain: NaN
     property real showers: NaN
     property real snow: NaN
+    property bool daylight: false
     property real wind: NaN
     property real humidity: NaN
     property string sunrise: ""
@@ -64,10 +65,25 @@ QtObject {
     property var hours: []
     readonly property bool retryScheduled: retry.running
 
-    onOverrideChanged: refresh()
-    onFahrenheitChanged: refresh()
+    onOverrideChanged: refresh(true)
+    onFahrenheitChanged: refresh(true)
 
-    function refresh() {
+    property bool suspended: false
+    property double lastRequest: 0
+    readonly property int refreshInterval: 15 * 60 * 1000
+    onSuspendedChanged: {
+        if (suspended) {
+            retry.stop()
+            ++requestId
+        }
+    }
+
+    function refresh(force) {
+        if (force)
+            lastRequest = 0
+        if (suspended)
+            return
+        lastRequest = Date.now()
         const request = ++requestId
         if (override) {
             loadForecast(override.latitude, override.longitude, override.city, request)
@@ -95,7 +111,7 @@ QtObject {
 
     function loadForecast(lat, lon, place, request) {
         const url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
-                  + "&current=temperature_2m,apparent_temperature,weather_code,precipitation,rain,showers,snowfall,wind_speed_10m,relative_humidity_2m"
+                  + "&current=temperature_2m,apparent_temperature,weather_code,precipitation,rain,showers,snowfall,wind_speed_10m,relative_humidity_2m,is_day"
                   + "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset"
                   + "&timezone=auto&forecast_days=7&hourly=temperature_2m,weather_code,precipitation_probability"
                   + (fahrenheit ? "&temperature_unit=fahrenheit" : "")
@@ -125,6 +141,7 @@ QtObject {
             rain = measurement(data.current.rain)
             showers = measurement(data.current.showers)
             snow = measurement(data.current.snowfall)
+            daylight = data.current.is_day === 1
             wind = measurement(data.current.wind_speed_10m)
             humidity = measurement(data.current.relative_humidity_2m)
             sunrise = daily.sunrise?.[0]?.slice(11, 16) || ""
@@ -146,7 +163,7 @@ QtObject {
 
     function failed() {
         ok = false
-        if (!retry.running)
+        if (!suspended && !retry.running)
             retry.start()
     }
 
@@ -157,10 +174,10 @@ QtObject {
     }
 
     property Timer refresher: Timer {
-        interval: 15 * 60 * 1000
+        interval: source.refreshInterval
         repeat: true
         triggeredOnStart: true
-        running: source.autoRefresh
-        onTriggered: source.refresh()
+        running: source.autoRefresh && !source.suspended
+        onTriggered: if (Date.now() - source.lastRequest >= source.refreshInterval) source.refresh()
     }
 }

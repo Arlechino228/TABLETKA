@@ -190,13 +190,34 @@ Item {
             tryCompare(island, "open", true)
         }
 
+        function test_character_ambient_clock_pauses() {
+            const { island } = make(null)
+            island.character = { enabled:true, style:"nova", speed:100, intensity:100,
+                                 sensitivity:65, sleep:true, compactMotion:true }
+            const face = findChild(island, "islandCharacter")
+            tryVerify(() => face.ambientMs > 0)
+            island.userIdle = true
+            const paused = face.ambientMs
+            wait(150)
+            compare(face.ambientMs, paused)
+            island.userIdle = false
+            tryVerify(() => face.ambientMs > paused)
+            island.hiddenByUser = true
+            const hidden = face.ambientMs
+            wait(150)
+            compare(face.ambientMs, hidden)
+        }
+
         function test_character_reserves_room_and_sleeps() {
             const { island } = make(null)
             island.character = { enabled: true, eyeSize: 11, spacing: 6, color: "#ffffff",
                 speed: 100, sensitivity: 65, notifications: true, sleep: true, music: true, weather: true }
             const eyes = findChild(island, "characterEyes")
             verify(eyes.visible)
-            tryVerify(() => Math.abs(island.width - island.idleWidth - island.characterWidth) < 0.1)
+            const timeLabel = findChild(island, "glanceTime")
+            tryVerify(() => island.width >= island.idleWidth
+                && eyes.x >= timeLabel.mapToItem(island, timeLabel.width, 0).x + 5
+                && eyes.x + eyes.width <= island.width - 12)
             island.reactToNotification()
             compare(eyes.expression, "surprised")
             tryCompare(eyes, "expression", "neutral", 2200)
@@ -228,7 +249,11 @@ Item {
             }
             compare(weather.kind, "rain")
             verify(weather.running)
+            island.greet("happy")
+            compare(character.reaction, "happy")
+            tryVerify(() => character.hop > 0)
             island.character = Object.assign({}, config, { style: "robot", reducedMotion: true })
+            compare(character.hop, 0)
             compare(character.style, "robot")
             verify(!character.moving)
             verify(!weather.running)
@@ -267,11 +292,26 @@ Item {
             tryVerify(() => island.open && !island.settingsOpen)
         }
 
+        function test_settings_groups_preserve_direct_links() {
+            const { island } = make(null)
+            island.settingsPrefs = createTemporaryObject(integratedPrefs, stage)
+            island.showSettings(12)
+            const loader = findChild(island, "integratedSettings")
+            tryVerify(() => loader.item !== null)
+            const settings = loader.item
+            compare(settings.groups.length, 7)
+            compare(settings.groups[settings.groupIndex].label, "Layout")
+            compare(settings.currentSections[0], 12)
+            settings.page = 11
+            compare(settings.groups[settings.groupIndex].label, "Updates")
+        }
+
         function test_character_roster_reacts_and_wears_accessories() {
             const { island } = make({ hours: [] })
             const prefs = createTemporaryObject(integratedPrefs, stage)
             island.character = prefs.character
             island.weatherEffects = prefs.weather
+            mouseMove(stage, 1090, 510)
             island.desktopCursorAvailable = true
             island.desktopCursor = Qt.point(930, 300)
             island.sound = { outputLevel: 0.6 }
@@ -465,6 +505,55 @@ Item {
             compare(findChild(island, "homePanel").tab, "notifications")
         }
 
+        function test_browser_robot_and_message() {
+            const { island } = make(null)
+            island.character = { enabled:true, style:"robot", speed:100, eyeSize:11, spacing:6 }
+            island.browserSession = true
+            island.smartMini = true
+            island.newNotifications = 42
+            tryVerify(() => island.width < 48 && island.browserFace)
+            verify(!findChild(island,"glanceTime").visible)
+            verify(!findChild(island,"historyChip").visible)
+            verify(findChild(island,"islandCharacter").visible)
+            island.showAlert({kind:"notification",title:"Message",body:"Hi",icon:"discord"}, 5000)
+            tryCompare(island, "height", 64)
+            verify(!island.browserFace)
+            island.alert = null
+            tryVerify(() => island.width < 48 && island.browserFace)
+            mouseClick(island, 14, 12)
+            tryCompare(island, "mode", "open")
+        }
+        function test_weather_atmosphere() {
+            const { island } = make(null)
+            island.weatherEffects = { effects:true }
+            const fx = findChild(island, "compactAtmosphere")
+            island.weather = {code:45,wind:4}
+            verify(fx.visible && fx.fog)
+            island.weather = {code:3,wind:30}
+            verify(fx.visible && fx.wind)
+            island.weather = {code:0,temperature:-1,daylight:true}
+            verify(fx.visible && fx.sun && fx.frost)
+            island.weather = {code:0,temperature:-1,daylight:false}
+            verify(!fx.visible)
+        }
+
+        function test_idle_robot_compact_spacing() {
+            const { island } = make(null)
+            island.character = { enabled: true, style: "robot", speed: 100, eyeSize: 11, spacing: 6 }
+            island.weather = { code: 71, temperature: -1 }
+            island.newNotifications = 42
+            island.refreshGlance()
+            const robot = findChild(island, "islandCharacter")
+            const weather = findChild(island, "compactWeatherSummary")
+            const time = findChild(island, "glanceTime")
+            wait(150)
+            tryVerify(() => robot.visible && weather.visible && time.visible && island.width === island.size.w)
+            const left = robot.x - time.mapToItem(island, time.width, 0).x
+            const right = weather.x - robot.x - robot.width
+            fuzzyCompare(left, right, .1)
+            verify(left >= 5 && island.width < 260, "width " + island.width + " gap " + left)
+        }
+
         function test_three_compact_layouts() {
             const { island } = make(null)
             island.character = { enabled: true, style: "eyes", eyeSize: 11, spacing: 6, color: "#ffffff", speed: 100 }
@@ -478,7 +567,7 @@ Item {
             const badge = findChild(island, "historyChip")
             compare(island.compactLayout, "centered")
             verify(clock.visible && weather.visible && badge.visible)
-            compare(eyes.x + eyes.width / 2, island.width / 2)
+            fuzzyCompare(eyes.x - clock.mapToItem(island, clock.width, 0).x, weather.x - eyes.x - eyes.width, .1)
             verify(weather.mapToItem(island, 0, 0).x > eyes.x)
             verify(badge.small)
             verify(!findChild(island, "batteryRing"))
@@ -522,7 +611,7 @@ Item {
                 verify(clock.visible && eyes.visible && weather.visible && badge.visible)
                 const x = item => item.mapToItem(island, 0, 0).x
                 if (!island.musicSummary)
-                    fuzzyCompare(x(eyes) + eyes.width / 2, island.width / 2, .01)
+                    fuzzyCompare(x(eyes) - x(clock) - clock.width, x(weather) - x(eyes) - eyes.width, .1)
                 fuzzyCompare(x(clock), 12, .01)
                 fuzzyCompare(x(badge) + badge.width, island.width - 12, .01)
                 verify(x(clock) + clock.width <= x(eyes))
@@ -1294,6 +1383,52 @@ Item {
             }
         }
 
+        Component {
+            id: plannerTestModel
+            TimerModel {
+                statsReader: () => ({minutes:135,cpu:11,ram:42})
+                plannerStore: QtObject {
+                    property string plannerJson: "{}"
+                    function sync() {}
+                }
+            }
+        }
+        function test_date_planner() {
+            const { island } = make(null)
+            const timer = createTemporaryObject(plannerTestModel,stage)
+            island.timer = timer
+            island.open = true
+            tryCompare(island,"height",island.size.h)
+            verify(findChild(island,"pcSummary").visible)
+            const date = new Date()
+            const prefix = "day-" + date.getFullYear() + "-" + (date.getMonth()+1) + "-"
+            mouseClick(findChild(island,prefix+"15"))
+            const field = findChild(island,"calendarNote")
+            tryVerify(() => field.visible)
+            wait(300)
+            mouseClick(field,12,12)
+            tryVerify(() => field.activeFocus)
+            keyClick(Qt.Key_A)
+            tryCompare(field,"text","a")
+            mouseClick(findChild(island,prefix+"16"))
+            tryCompare(field,"text","")
+            mouseClick(findChild(island,prefix+"15"))
+            tryCompare(field,"text","a")
+            const day = new Date(2037,5,2)
+            let instant = day.getTime()
+            timer.now = () => instant
+            let calls = 0
+            timer.alarmDue.connect(() => calls++)
+            verify(!timer.setAlarm(day,"25:00"))
+            verify(!timer.setAlarm(day,"00:00"))
+            verify(timer.setAlarm(day,"07:35"))
+            instant = new Date(2037,5,2,7,35).getTime()
+            timer.checkAlarms()
+            timer.checkAlarms()
+            compare(calls,1)
+            compare(timer.nextAlarm,0)
+        }
+
         function test_calendar_day_shows_its_events() {
             const { island } = make(null)
             island.calendar = fakeCalendar()
@@ -1768,7 +1903,7 @@ Item {
             const { island } = make(null)
             island.showAlert({ kind: "job", ok: false, title: "Copy failed", body: "Photos 2026 · Not enough free space", folder: "" }, 4000)
             tryCompare(island, "height", 64)
-            compare(island.width, 400)
+            tryCompare(island, "width", 400)
             verify(findChild(island, "jobAlert").visible)
             const title = findChild(island, "jobAlertTitle")
             compare(title.text, "Copy failed")

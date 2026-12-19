@@ -7,6 +7,7 @@ import "logic.js" as L
 Item {
     id: tab
 
+    property bool reducedMotion: false
     property var groups: []
     property real lastSeen: 0
     property var now: () => Date.now()
@@ -29,7 +30,7 @@ Item {
                 anchors.baseline: parent.children[1].baseline
                 text: "Notifications"
                 color: palette.windowText
-                font.pixelSize: 15
+                font.pixelSize: 18
                 font.weight: Font.DemiBold
             }
             Text {
@@ -44,7 +45,7 @@ Item {
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             height: 26
-            quiet: true
+            icon.name: "edit-clear-all"
             text: qsTr("Clear all")
             onClicked: tab.clearRequested()
         }
@@ -110,19 +111,27 @@ Item {
         required property var modelData
         width: parent.width
         height: cardColumn.height + 20
-        radius: 16
-        color: palette.base
+        readonly property color tone: ["#72ceff","#b193ff","#6be0b5","#ffa986"][(modelData.app || "").length % 4]
+        radius: 18
+        border.color: Qt.alpha(tone,.26)
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.tint(card.palette.base, Qt.alpha(card.tone,.15)) }
+            GradientStop { position: 1; color: Qt.alpha(card.palette.base,.85) }
+        }
+        Component.onCompleted: if (!tab.reducedMotion) reveal.start()
+        NumberAnimation { id: reveal; target: card; property: "opacity"; from: .2; to: 1; duration: 240 }
+
 
         Column {
             id: cardColumn
             x: 10
             y: 10
             width: parent.width - 20
-            spacing: 2
+            spacing: 5
 
             Item {
                 width: parent.width
-                height: 26
+                height: 30
                 Kirigami.Icon {
                     id: appIcon
                     x: 6
@@ -140,7 +149,7 @@ Item {
                     anchors.verticalCenter: appIcon.verticalCenter
                     text: card.modelData.app
                     color: palette.text
-                    font.pixelSize: 12
+                    font.pixelSize: 14
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                 }
@@ -150,7 +159,18 @@ Item {
                     anchors.rightMargin: 6
                     anchors.verticalCenter: appIcon.verticalCenter
                     text: card.modelData.rows.length > 1 ? card.modelData.rows.length : ""
-                    color: palette.placeholderText
+                    color: palette.windowText
+                    horizontalAlignment: Text.AlignHCenter
+                    width: Math.max(26, implicitWidth+10)
+                    Rectangle {
+                        z: -1
+                        anchors.centerIn: parent
+                        width: parent.width
+                        height: 21
+                        radius: 10
+                        visible: parent.text.length > 0
+                        color: Qt.alpha(card.tone,.23)
+                    }
                     font.pixelSize: 12
                 }
             }
@@ -163,9 +183,12 @@ Item {
                     readonly property bool isNew: L.isNewItem(modelData, tab.lastSeen)
                     objectName: "notifRow"
                     width: cardColumn.width
-                    height: 46
+                    height: 51
                     radius: 10
-                    color: hover.hovered ? palette.alternateBase : "transparent"
+                    color: Qt.alpha(card.tone,hover.hovered ? .19 : row.isNew ? .10 : .035)
+                    scale: hover.hovered ? 1.012 : 1
+                    Behavior on scale { enabled: !tab.reducedMotion; NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                    Behavior on color { enabled: !tab.reducedMotion; ColorAnimation { duration: 160 } }
 
                     HoverHandler { id: hover }
                     MouseArea {
@@ -181,7 +204,13 @@ Item {
                         width: 7
                         height: 7
                         radius: 4
-                        color: "#ffb340"
+                        color: card.tone
+                        SequentialAnimation on scale {
+                            running: row.isNew && row.visible && !tab.reducedMotion
+                            loops: 2
+                            NumberAnimation { to: 1.35; duration: 350 }
+                            NumberAnimation { to: 1; duration: 350 }
+                        }
                     }
                     Text {
                         id: titleText
@@ -201,7 +230,7 @@ Item {
                         anchors.rightMargin: 8
                         anchors.baseline: titleText.baseline
                         text: L.ago(row.modelData.time, tab.now())
-                        color: palette.mid
+                        color: palette.placeholderText
                         font.pixelSize: 11
                         font.features: { "tnum": 1 }
                     }
@@ -211,8 +240,8 @@ Item {
                         anchors.topMargin: 3
                         width: removeButton.x - x - 10
                         text: row.modelData.body
-                        color: palette.placeholderText
-                        font.pixelSize: 11
+                        color: Qt.alpha(palette.windowText,.76)
+                        font.pixelSize: 12
                         elide: Text.ElideRight
                     }
                     Rectangle {

@@ -111,19 +111,48 @@ FocusScope {
         event.accepted = true
     }
 
+    component TileSurface: Rectangle {
+        required property var owner
+        radius: 13
+        color: Qt.tint(palette.base, Qt.alpha(palette.accent, owner.highlighted ? .25 : owner.hovered ? .14 : .025))
+        border.color: owner.highlighted ? palette.accent : Qt.alpha(palette.windowText,owner.hovered ? .26 : .07)
+        Behavior on color { enabled: !panel.reducedMotion; ColorAnimation { duration: 155 } }
+        Behavior on border.color { enabled: !panel.reducedMotion; ColorAnimation { duration: 155 } }
+    }
+
     ColumnLayout {
         anchors.fill: parent
+        Component.onCompleted: if (!panel.reducedMotion) enter.start()
+        NumberAnimation { id: enter; target: parent; property: "scale"; from: .965; to: 1; duration: 225; easing.type: Easing.OutCubic }
         spacing: 8
 
         RowLayout {
             Layout.fillWidth: true
             Kirigami.Icon {
                 source: "system-search"
+                color: palette.accent
+                isMask: true
+                SequentialAnimation on rotation {
+                    running: !panel.reducedMotion && panel.visible && panel.backend.busy
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 22; duration: 290; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 0; duration: 290; easing.type: Easing.InOutSine }
+                    onStopped: rotation = 0
+                }
                 Layout.preferredWidth: 22
                 Layout.preferredHeight: 22
             }
             QQC.TextField {
                 id: input
+                implicitHeight: 40
+                leftPadding: 15
+                font.pixelSize: 14
+                background: Rectangle {
+                    radius: 16
+                    color: Qt.tint(palette.base,Qt.alpha(palette.accent,.065))
+                    border.color: Qt.alpha(palette.accent,input.activeFocus ? .8 : .25)
+                    Behavior on border.color { enabled: !panel.reducedMotion; ColorAnimation { duration: 190 } }
+                }
                 objectName: "searchInput"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Search apps, files, settings or calculate")
@@ -154,6 +183,8 @@ FocusScope {
                     rightPadding: 6
                     checkable: true
                     checked: index === panel.category
+                    primary: checked
+                    reducedMotion: panel.reducedMotion
                     onClicked: {
                         panel.category = index
                         panel.focusInput()
@@ -271,6 +302,8 @@ FocusScope {
 
             delegate: QQC.ItemDelegate {
                 id: result
+                background: TileSurface { owner: result }
+                hoverEnabled: true
                 required property int index
                 required property var modelData
                 readonly property int rowIndex: panel.favorites.length + panel.recent.length + index
@@ -333,10 +366,24 @@ FocusScope {
                 }
             }
         }
+        QQC.Label {
+            visible: panel.height >= 350 && !panel.confirmation
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            font.pixelSize: 11
+            color: palette.placeholderText
+            text: qsTr("↑ ↓   Navigate       ↵   Open       Esc   Close")
+        }
     }
 
     component AppTile: QQC.ItemDelegate {
         id: tile
+        background: TileSurface { owner: tile }
+        hoverEnabled: true
+        Layout.preferredHeight: reorderable ? 58 : 45
+        leftPadding: 11
+        scale: pressed ? .965 : hovered ? 1.012 : 1
+        Behavior on scale { enabled: !panel.reducedMotion; NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
         required property var entry
         required property int rowIndex
         property bool reorderable: false
@@ -346,6 +393,8 @@ FocusScope {
         onClicked: panel.activate(entry)
         contentItem: RowLayout {
             Kirigami.Icon {
+                scale: tile.hovered ? 1.17 : 1
+                Behavior on scale { enabled: !panel.reducedMotion; NumberAnimation { duration: 230; easing.type: Easing.OutBack } }
                 source: tile.entry.icon || "application-x-executable"
                 Layout.preferredWidth: panel.backend.options.iconSize
                 Layout.preferredHeight: panel.backend.options.iconSize
@@ -357,6 +406,7 @@ FocusScope {
             }
             PillButton {
                 visible: tile.reorderable || !tile.entry.favorite
+                quiet: true
                 icon.name: tile.reorderable ? "rating" : "star-shape"
                 Accessible.name: tile.reorderable ? qsTr("Remove favorite") : qsTr("Add favorite")
                 onClicked: panel.backend.toggleFavorite(tile.entry.id)
